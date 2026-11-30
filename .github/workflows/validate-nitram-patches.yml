@@ -1,7 +1,7 @@
 name: Validate NITRAM build patches
 on:
   push:
-    branches: [build/stock-dispatch-and-pos-fixes, build/one-click-received-stock-dispatch, fix/dedicated-dispatch-tab]
+    branches: [build/stock-dispatch-and-pos-fixes, build/one-click-received-stock-dispatch, fix/dedicated-dispatch-tab, fix/nitram-priority-reconciliation-dispatch-history]
     paths:
       - ".github/patches/**"
       - ".github/workflows/windows-build.yml"
@@ -61,6 +61,8 @@ jobs:
           .github/patches/apply-dispatch-formats.ps1
           .github/patches/apply-received-stock-one-click-dispatch.ps1
           .github/patches/apply-dedicated-dispatch-tab.ps1
+          .github/patches/apply-nitram-priority-repairs.ps1
+          .github/patches/apply-nitram-dispatch-selection.ps1
 
       - name: Validate patched JavaScript and required features
         shell: pwsh
@@ -81,10 +83,17 @@ jobs:
             "function confirmStockDispatchReceipt()",
             "NITRAM-STOCK-ACK",
             "function searchHeldSales(value)",
+            "function filterHeldSalesDom(value)",
+            "function nitramSaleDateKey(s)",
+            "function setSalesHistoryDate(value)",
+            "varianceFormula:'mpesaReceived+expectedCash+expenses-todaysSales'",
+            "function receiveOnlineDispatches()",
+            "data-dispatch-select",
+            "function dispatchSelectedOnline()",
             "function exportProductsBackup(format)",
             "function exportSalesBackup(format)",
             "function importPortableBackup(event,kind)",
-            "variance=mpesaCounted+counted+expenses-netSales",
+            "variance=mpesa+counted+expense-total",
             "file.name.toLowerCase().endsWith('.xlsx')"
           )
           foreach ($marker in $required) {
