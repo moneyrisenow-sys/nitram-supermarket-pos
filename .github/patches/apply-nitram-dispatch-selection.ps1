@@ -3,6 +3,7 @@ $project=Join-Path $env:GITHUB_WORKSPACE 'NITRAM_TAURI_SQLITE_PROJECT'
 $appPath=Join-Path $project 'dist/app.js'
 $app=Get-Content -LiteralPath $appPath -Raw
 $app=$app.Replace("'Stock Controller':['products','stock']","'Stock Controller':['products','stock','dispatch']")
+$app=$app.Replace("['Stock Controller','Products and stock control tasks only; no checkout, expenses or Supplier access.']","['Stock Controller','Products, stock control and dispatch newly received stock; no checkout, expenses, Supplier access or financial administration.']")
 
 $dispatch=@'
 function _nitramReceivedMovements(){
