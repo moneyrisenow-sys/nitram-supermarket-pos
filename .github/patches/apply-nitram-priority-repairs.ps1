@@ -39,6 +39,9 @@ $ps=$app.IndexOf('function updateShiftExpenseBalance(){');$pe=$app.IndexOf('func
 if($ps -lt 0 -or $pe -lt 0){throw 'Shift reconciliation function markers missing'}
 $app=$app.Substring(0,$ps)+$preview+[Environment]::NewLine+$close+[Environment]::NewLine+$app.Substring($pe)
 $app=$app.Replace('Cash variance (counted cash + expense − expected cash)','Variance (M-Pesa received + expected cash + expenses − today''s sales)')
+$app=$app.Replace('Actual cash counted (KES)','Expected cash (KES)')
+$app=$app.Replace('Enter drawer count','Enter expected cash amount')
+$app=$app.Replace('value="${money(shiftExpenses-expected)}" readonly','value="${money(shiftExpenses-total)}" readonly')
 $app=$app.Replace("'Stock Controller':['products','stock']","'Stock Controller':['products','stock','dispatch']")
 Set-Content -LiteralPath $appPath -Value $app -NoNewline -Encoding utf8
 node --check $appPath
