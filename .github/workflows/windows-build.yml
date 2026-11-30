@@ -112,6 +112,9 @@ jobs:
       - name: Add dedicated Dispatch tab and role-specific workflows
         shell: pwsh
         run: .github/patches/apply-dedicated-dispatch-tab.ps1
+      - name: Repair Held Sales, exact shift reconciliation and date-scoped Sales History
+        shell: pwsh
+        run: .github/patches/apply-nitram-priority-repairs.ps1
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
