@@ -6,7 +6,7 @@ $app=Get-Content -LiteralPath $appPath -Raw
 # Held Sales: retain every card in the DOM and filter it in place as the cashier types.
 $old='oninput="window.heldCustomerQuery=this.value;const v=this.value;render(''held'');const el=document.getElementById(''heldCustomerSearch'');if(el){el.focus();el.setSelectionRange(v.length,v.length)}"'
 $app=$app.Replace($old,'oninput="window.heldCustomerQuery=this.value;filterHeldSalesDom(this.value)"')
-$app=[regex]::Replace($app,'displayGroups=displayGroups\.filter\(g=>!customerQuery.*?\)\);\s*const cards=', 'const cards=',1)
+$groupStart=$app.IndexOf('displayGroups=displayGroups.filter(');$groupEnd=$app.IndexOf('const cards=', $groupStart);if($groupStart -ge 0 -and $groupEnd -gt $groupStart){$app=$app.Substring(0,$groupStart)+$app.Substring($groupEnd)}
 $fn="function filterHeldSalesDom(value){const q=String(value||'').trim().toLowerCase();const cards=[...document.querySelectorAll('#page section.panel')].filter(x=>x.querySelector('button[onclick*=confirmResumeHeldSale],button[onclick*=confirmPayLaterResume],button[onclick*=confirmResumePayLaterGroup]'));cards.forEach(x=>x.hidden=!!q&&!x.innerText.toLowerCase().includes(q));}"
 if(-not $app.Contains('function filterHeldSalesDom(value)')){$app=$app.Replace('function held(){',$fn+[Environment]::NewLine+'function held(){')}
 # Search field remains focused because this handler does not rerender the page.
