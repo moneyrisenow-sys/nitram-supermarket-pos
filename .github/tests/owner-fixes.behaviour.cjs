@@ -170,10 +170,10 @@ const tickLine = (till, product, quantity) => till.page.check(`[data-dispatch-se
 
 // ---------- tests ----------
 const tests = {
-  async 'Variance = M-Pesa received + expected cash + expenses - today\'s sales'(till) {
+  async 'Variance is limited to the shift being closed'(till) {
     // A sale from yesterday must never be part of today's sales.
     await till.js(() => { const t = Date.now() - 86400000; S.sales.push({ id: t, timestamp: t, receipt: 'OLD-1', date: new Date(t).toLocaleString(), payment: 'Cash', total: 9999, items: [], shiftId: 'SH-OLD' }); save(); });
-    // An earlier shift today: its sales are still part of today's sales.
+    // An earlier shift today must not be included in the next shift's reconciliation.
     await openShift(till, 0);
     await sell(till, 'T2', 2);               // 100 cash
     await closeShift(till, 0, 100);
@@ -183,32 +183,32 @@ const tests = {
     await sell(till, 'T1', 5);               // 500 cash
     await sell(till, 'T2', 6, 'M-Pesa');     // 300
     await sell(till, 'T2', 1, 'Card');       // 50, then returned
-    await till.js(() => { S.sales[0].returnedValue = 50; save(); });
+    await till.js(() => { const card = S.sales.find(x => x.payment === 'Card'); if (card) card.returnedValue = 50; save(); });
     await recordExpense(till, 'Lunch', 200, 'Cash');
     await recordExpense(till, 'Airtime paid by phone', 70, 'M-Pesa'); // not cash
     await cashOut(till, 'Transport from the drawer', 40);
     await till.tab('Shifts');
     same('before typing, no made-up variance is shown', await till.page.inputValue('#shiftVarianceDisplay'), 'Enter M-Pesa received and expected cash');
     same('expenses filled in (200 lunch + 40 cash-out)', Number(await till.page.inputValue('#shiftExpenseDisplay')), 240);
-    same("today's sales filled in (100 + 500 + 300)", Number(await till.page.inputValue('#shiftTodaySales')), 900);
+    same('this shift sales only (500 cash + 300 M-Pesa; returned card sale excluded)', Number(await till.page.inputValue('#shiftTodaySales')), 800);
     await till.page.fill('#shiftMpesaCounted', '300');
     same('one box typed: still waiting for the other', await till.page.inputValue('#shiftVarianceDisplay'), 'Enter M-Pesa received and expected cash');
     await till.page.fill('#shiftCounted', '460');
-    same('live variance 300 + 460 + 240 - 900', money(await till.page.inputValue('#shiftVarianceDisplay')), 100);
+    same('live variance 300 + 460 + 240 - 800', money(await till.page.inputValue('#shiftVarianceDisplay')), 200);
     same('only one variance box on screen', await till.js(() => !!document.getElementById('shiftMpesaVarianceDisplay')), false);
     await till.page.click('#page button:has-text("Close Shift")');
     await till.wait(400);
     const saved = await till.js(() => { const h = S.shiftHistory[0]; return [h.mpesaCounted, h.expectedCash, h.reconExpenses, h.reconSales, h.variance]; });
-    same('saved closed shift', saved, [300, 460, 240, 900, 100]);
+    same('saved closed shift', saved, [300, 460, 240, 800, 200]);
     const head = await till.js(() => [...document.querySelectorAll('#shiftHistoryTable thead th')].map(th => th.innerText.trim().toLowerCase()));
-    same('history columns follow the sum', head, ['cashier', 'opened', 'closed', 'm-pesa received', 'expected cash', 'expenses', "today's sales", 'variance']);
+    same('history columns follow the sum', head, ['cashier', 'opened', 'closed', 'm-pesa received', 'expected cash', 'expenses', 'sales in shift', 'variance']);
     for (const row of await historyRows(till)) {
       const [m, c, e, s, v] = row.slice(3).map(money);
       same(`history row adds up: ${m} + ${c} + ${e} - ${s} = ${v}`, m + c + e - s, v);
     }
     const [download] = await Promise.all([till.page.waitForEvent('download'), till.page.click('#page button:has-text("Export Shift Report")')]);
     const csv = fs.readFileSync(await download.path(), 'utf8');
-    check('report file has the same columns and figures', /M-Pesa received.*Expected cash.*Expenses.*Today's sales.*Variance/.test(csv) && /"?300"?,"?460"?,"?240"?,"?900"?,"?100"?/.test(csv), csv.slice(0, 400));
+    check('report file has the same columns and figures', /M-Pesa received.*Expected cash.*Expenses.*Sales in shift.*Variance/.test(csv) && /"?300"?,"?460"?,"?240"?,"?800"?,"?200"?/.test(csv), csv.slice(0, 400));
     await till.reload();
     await till.tab('Shifts');
     same('closed shift unchanged after restart', money((await historyRows(till))[0][7]), 100);
@@ -226,17 +226,17 @@ const tests = {
     await till.js(() => { S.shiftHistory.push({ cashier: 'Earlier', opened: 'a', closed: 'b', netSales: 500, mpesaCounted: 100, expectedCash: 400, countedCash: 400, cashExpenses: 20, variance: 20 }); save(); });
     await till.tab('Shifts');
     const old = (await historyRows(till))[1];
-    check('older closed shift is labelled and its saved figure is kept', /shift sales only/i.test(old[6]) && money(old[7]) === 20, old);
+    check('older closed shift is labelled and its saved figure is kept', /saved before shift-specific reconciliation/i.test(old[6]) && money(old[7]) === 20, old);
     same('closed-shift cash available is calculated as before', await till.js(() => closedShiftCashAvailable()), 49.95 + 400 + 20);
   },
 
-  async 'Variance counts a sale made today outside any shift'(till) {
+  async 'Sales outside a shift are excluded from shift variance'(till) {
     await till.js(() => { S.requireShift = false; });
     await sell(till, 'T1', 1);               // 100, sold before a shift was opened
     await openShift(till, 0);
     await sell(till, 'T2', 1);               // 50
     await closeShift(till, 0, 150);
-    same("today's sales includes it", await till.js(() => [S.shiftHistory[0].reconSales, S.shiftHistory[0].variance]), [150, 0]);
+    same('sale before the shift is excluded', await till.js(() => [S.shiftHistory[0].reconSales, S.shiftHistory[0].variance]), [50, 100]);
   },
 
   async 'Variance for a shift that is closed after midnight'(till) {
@@ -246,13 +246,13 @@ const tests = {
       const m = midnight.getTime();
       sale(m - 14 * 3600000, 40, 'SH-EARLIER'); sale(m - 3600000, 100, 'SH-NIGHT'); sale(m + 60000, 200, 'SH-NIGHT'); sale(m + 120000, 7000, null);
       const y = new Date(m - 3600000), key = y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0');
-      S.expenses.push({ id: 'E-N', date: key, payment: 'Cash', amount: 30, description: 'x', category: 'Other', shiftId: '' });
+      S.expenses.push({ id: 'E-N', date: key, payment: 'Cash', amount: 30, description: 'shift expense', category: 'Other', shiftId: 'SH-NIGHT' }, { id: 'E-OLD', date: key, payment: 'Cash', amount: 80, description: 'unassigned expense', category: 'Other', shiftId: '' });
       S.shift = { id: 'SH-NIGHT', open: true, cashier: 'Owner', opened: 'last night', openedAt: m - 2 * 3600000, openingFloat: 0 }; save();
     });
     await till.tab('Shifts');
-    same('opening day sales plus this shift after midnight', Number(await till.page.inputValue('#shiftTodaySales')), 340);
-    same('opening day expense kept', Number(await till.page.inputValue('#shiftExpenseDisplay')), 30);
-    check('screen explains which day is used', (await till.js(() => document.querySelector('#page').innerText)).includes('This shift was opened on'));
+    same('only this shift sales, including after midnight', Number(await till.page.inputValue('#shiftTodaySales')), 300);
+    same('only this shift expense is included', Number(await till.page.inputValue('#shiftExpenseDisplay')), 30);
+    check('screen labels reconciliation as shift-specific', (await till.js(() => document.querySelector('#page').innerText)).includes('This shift’s sales'));
   },
 
   async 'Expenses keep their shift and use the Nairobi date'(till) {
