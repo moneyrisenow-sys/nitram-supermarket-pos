@@ -4,7 +4,7 @@ run-name: NITRAM Windows installer build after storage cleanup
 on:
   workflow_dispatch:
   push:
-    branches: [main, fix/nitram-priority-reconciliation-dispatch-history, claude/fix-variance-dispatch-held-roles]
+    branches: [main, fix/nitram-priority-reconciliation-dispatch-history, claude/fix-variance-dispatch-held-roles, fix/shift-specific-variance]
 
 permissions:
   contents: read

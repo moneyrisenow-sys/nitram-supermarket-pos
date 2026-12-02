@@ -1,7 +1,7 @@
 name: Validate NITRAM build patches
 on:
   push:
-    branches: [build/stock-dispatch-and-pos-fixes, build/one-click-received-stock-dispatch, fix/dedicated-dispatch-tab, fix/nitram-priority-reconciliation-dispatch-history, claude/fix-variance-dispatch-held-roles]
+    branches: [build/stock-dispatch-and-pos-fixes, build/one-click-received-stock-dispatch, fix/dedicated-dispatch-tab, fix/nitram-priority-reconciliation-dispatch-history, claude/fix-variance-dispatch-held-roles, fix/shift-specific-variance]
     paths:
       - ".github/patches/**"
       - ".github/tests/**"
