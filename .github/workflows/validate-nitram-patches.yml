@@ -97,6 +97,7 @@ jobs:
             "function importPortableBackup(event,kind)",
             "function nitramVariance(",
             "function nitramShiftRecon(",
+            "function nitramDayBreakdown(",
             "function nitramDispatchGroups(",
             "function nitramHomePage(",
             "data-held-search",
