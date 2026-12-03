@@ -104,6 +104,7 @@ async function closeShift(till, mpesa, cash) {
 async function recordExpense(till, description, amount, method = 'Cash') {
   await till.tab('Expenses');
   await till.page.click('#page button:has-text("Record Expense")');
+  await formReady(till);
   await till.page.fill('#expDescription', description);
   await till.page.fill('#expAmount', String(amount));
   await till.page.selectOption('#expPayment', method);
@@ -166,6 +167,9 @@ async function dispatchRows(till) {
     return { product: cells[1].querySelector('b').innerText, received: Number(cells[3].innerText), send: Number(cells[4].innerText.split('\n')[0]), justReceived: cells[1].innerText.toLowerCase().includes('just received'), ticked: box.checked };
   }));
 }
+// The app moves the cursor to a form's first field 30 ms after the form opens. If the test starts typing
+// into another field just before that happens, the text lands in the wrong box. Wait for it first.
+const formReady = till => till.page.waitForFunction(() => { const m = document.getElementById('modal'); return !!m && m.contains(document.activeElement) && document.activeElement !== m; });
 const tickLine = (till, product, quantity) => till.page.check(`[data-dispatch-select][aria-label="Select ${product}, quantity ${quantity}"]`);
 
 // ---------- tests ----------
@@ -263,6 +267,7 @@ const tests = {
     await closeShift(till, 0, 0);
     await openShift(till, 0);
     await till.js(() => { S.currentUser = { id: 'x', name: 'Someone Else', username: 'else', role: 'Owner' }; openExpenseForm(S.expenses[0].id); });
+    await formReady(till);
     await till.page.fill('#expAmount', '95');
     await till.page.click('#modal button:has-text("Save Expense")');
     await till.wait();
@@ -387,17 +392,21 @@ const tests = {
 
   async 'Stock added on the Products screen is new stock too'(till) {
     await till.js(() => productForm('T1'));
+    await formReady(till);
     await till.page.fill('#fq', '15');
     await till.js(() => saveProduct('T1'));
     await till.js(() => productForm(''));
+    await formReady(till);
     await till.page.fill('#fid', 'NEW-9'); await till.page.fill('#fn', 'Audit Juice'); await till.page.selectOption('#fc', 'Beverages');
     await till.page.fill('#fb', '10'); await till.page.fill('#fs', '20'); await till.page.fill('#fq', '8'); await till.page.fill('#fr', '0');
     await till.js(() => saveProduct(''));
-    await till.js(() => productForm('T2'));                     // an edit that adds no stock
+    await till.js(() => productForm('T2'));
+    await formReady(till);                     // an edit that adds no stock
     await till.js(() => saveProduct('T2'));
     await till.tab('Dispatch');
     same('both appear with the exact added quantity', (await dispatchRows(till)).map(r => [r.product, r.received, r.send]), [['Audit Juice', 8, 8], ['Audit Sugar', 15, 15]]);
     await till.js(() => productForm('T1'));
+    await formReady(till);
     await till.page.fill('#fid', 'T1-NEWCODE');
     await till.js(() => saveProduct('T1'));
     await till.tab('Dispatch');
