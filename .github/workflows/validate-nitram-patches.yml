@@ -1,7 +1,7 @@
 name: Validate NITRAM build patches
 on:
   push:
-    branches: [build/stock-dispatch-and-pos-fixes, build/one-click-received-stock-dispatch, fix/dedicated-dispatch-tab]
+    branches: [build/stock-dispatch-and-pos-fixes, build/one-click-received-stock-dispatch, fix/dedicated-dispatch-tab, fix/dispatch-confirm-receipt]
     paths:
       - ".github/patches/**"
       - ".github/workflows/windows-build.yml"
@@ -61,6 +61,7 @@ jobs:
           .github/patches/apply-dispatch-formats.ps1
           .github/patches/apply-received-stock-one-click-dispatch.ps1
           .github/patches/apply-dedicated-dispatch-tab.ps1
+          .github/patches/apply-same-computer-receipt.ps1
 
       - name: Validate patched JavaScript and required features
         shell: pwsh
@@ -79,6 +80,7 @@ jobs:
             "source:'newly-received-stock'",
             "function createStockDispatch()",
             "function confirmStockDispatchReceipt()",
+            "function receiveLocalDispatch(id)",
             "NITRAM-STOCK-ACK",
             "function searchHeldSales(value)",
             "function exportProductsBackup(format)",

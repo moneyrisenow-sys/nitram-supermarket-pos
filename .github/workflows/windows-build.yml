@@ -112,6 +112,9 @@ jobs:
       - name: Add dedicated Dispatch tab and role-specific workflows
         shell: pwsh
         run: .github/patches/apply-dedicated-dispatch-tab.ps1
+      - name: Fix dispatch receipt on the same computer
+        shell: pwsh
+        run: .github/patches/apply-same-computer-receipt.ps1
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
