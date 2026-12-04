@@ -141,6 +141,22 @@ replaceOnce('Only a checkout role can become the shift cashier',
   "if(S.shift?.open&&(!S.shift.cashier||['Store Owner','Owner']",
   "if(ROLE_PAGES[u.role]?.includes('sale')&&S.shift?.open&&(!S.shift.cashier||['Store Owner','Owner']");
 
+// --- Stock is an Owner-only screen ---
+replaceOnce('Role permissions', "const ROLE_PAGES={Owner:['sale','held','sales','products','stock','dispatch','supplier','expenses','dashboard','shifts','settings'],Admin:['sale','held','sales','products','stock','expenses','shifts','settings'],Manager:['sale','held','sales','products','stock','expenses','shifts'],Supervisor:['sale','held','sales','stock','shifts'],Cashier:['sale','held','sales','stock','dispatch','expenses','shifts'],Storekeeper:['products','stock'], 'Shelf Attendant':['stock'], 'Stock Controller':['products','stock','dispatch'],Accountant:['sales','expenses','shifts'],Auditor:['sales','products','stock','expenses','shifts']};", "const ROLE_PAGES={Owner:['sale','held','sales','products','stock','dispatch','supplier','expenses','dashboard','shifts','settings'],Admin:['sale','held','sales','products','expenses','shifts','settings'],Manager:['sale','held','sales','products','expenses','shifts'],Supervisor:['sale','held','sales','shifts'],Cashier:['sale','held','sales','dispatch','expenses','shifts'],Storekeeper:['products'], 'Shelf Attendant':[], 'Stock Controller':['products','dispatch'],Accountant:['sales','expenses','shifts'],Auditor:['sales','products','expenses','shifts']};");
+{
+  const from = app.indexOf("['Owner','Full access to all POS sections"), tail = "].map(([r,d])=>`<tr><td><b>${r}</b></td><td>${d}</td></tr>`)";
+  const to = app.indexOf(tail, from);
+  if (from === -1 || to === -1 || app.indexOf(tail, to + 1) !== -1) throw new Error('Users & Roles table not found.');
+  app = app.slice(0, from) + "['Owner','Full access to all POS sections, users and roles, security, backups and reports. Only the Owner has the Stock and Supplier tabs.'],['Admin','Daily POS administration: sales, products, expenses, shifts and settings. No Stock or Supplier tab and no Owner-only security controls.'],['Manager','Checkout, held sales, sales history, products, expenses and shifts. No Stock tab or settings.'],['Supervisor','Checkout, held sales, sales history and shifts. No Stock tab or financial settings.'],['Cashier','Sells, receives dispatched stock, records expenses during the shift and closes shifts. No Stock tab.'],['Storekeeper','Product tasks only. No Stock tab, checkout, expenses or financial reports.'],['Shelf Attendant','No screens, because the Stock tab is Owner-only. Choose another role for staff who need access.'],['Stock Controller','Records deliveries with Add Stock on a product, then dispatches them. No Stock tab, checkout or expenses.'],['Accountant','Sales history, expenses and shifts for reconciliation; no user management.'],['Auditor','Reviews sales history, products, expenses and shifts; no Stock tab or user/settings controls.']" + "].map(([r,d])=>`<tr><td><b>${r}</b></td><td>${nitramRoleTabs(r)}</td><td>${d}</td></tr>`)" + app.slice(to + tail.length);
+}
+replaceOnce('Users & Roles table heading', '<th>Role</th><th>Typical POS access</th>', '<th>Role</th><th>Tabs they see</th><th>Typical POS access</th>');
+replaceOnce('Screen for a role with no tabs', 'settings:()=>settings()}', 'settings:()=>settings(),noaccess:()=>nitramNoAccess()}');
+for (const name of ['openStockAdjustment', 'saveStockAdjustment'])
+  replaceOnce('Only the Owner adjusts stock: ' + name, 'function ' + name + '(){', 'function ' + name + "(){if(S.activeRole!=='Owner')return toast('Only the Owner can adjust stock');");
+
+// --- Dashboard: only call the figure today's sales when today is the period shown ---
+replaceOnce('Dashboard sales card label', "Today's Sales</div><div class=metric>${money(revenue)}", "${range==='today'?\"Today's Sales\":'Sales in period'}</div><div class=metric>${money(revenue)}");
+
 new vm.Script(app, { filename: appPath }); // Throws on a syntax error.
 fs.writeFileSync(appPath, app);
 console.log(`Owner fixes applied: ${replaced.size} functions replaced, ${added.length} helpers added.`);
