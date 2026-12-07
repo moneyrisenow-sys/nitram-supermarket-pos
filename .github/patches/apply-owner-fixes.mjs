@@ -57,6 +57,8 @@ const replacements = {
   _nitramDispatchAge: { copies: 1, expects: 'Just received' },
   dispatchNewlyReceivedStock: { copies: 2, expects: "source:'selected-received-stock'" },
   dispatch: { copies: 1, expects: 'data-dispatch-select' },
+  _nitramCommitDispatch: { copies: 1, expects: 'Newly received stock dispatched' },
+  dispatchSelectedOnline: { copies: 1, expects: 'selected-received-stock-online' },
   applyRoleNavigation: { copies: 1, expects: 'btn.style.display=allowed.includes(p)' },
 };
 
@@ -123,6 +125,10 @@ replaceOnce('Record Add Stock on an existing product', 'S.products[index]=p;',
   "S.products[index]=p;if(idValue!==old)(S.stockAdjustments||[]).forEach(m=>{if(m.productId===old)m.productId=idValue});if(addStockValue>0)nitramRecordStockReceipt(p,before,addStockValue,'Delivery received — Add Stock in Products');");
 replaceOnce('Record opening stock of a new product', "logActivity('Product created',",
   "if(addStockValue>0)nitramRecordStockReceipt(p,0,addStockValue,'Delivery received — opening stock of a new product');logActivity('Product created',");
+// Product changes for dispatch: remember when a name or price is edited (after the step above has written this text).
+replaceOnce('Remember edits to a product name or price', 'S.products[index]=p;if(idValue!==old)',
+  'nitramRecordProductEdit(existing,p);S.products[index]=p;if(idValue!==old)');
+
 replaceOnce('Stock adjustments show who made them',
   "reason:reason+(notes?' — '+notes:''),by:S.activeRole==='Owner'?'Owner/Admin':(S.shift?.cashier||'Cashier')});",
   "reason:reason+(notes?' — '+notes:''),by:S.currentUser?.name||S.activeRole});");
