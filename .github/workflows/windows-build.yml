@@ -127,6 +127,11 @@ jobs:
         shell: pwsh
         run: .github/patches/apply-same-computer-receipt.ps1
 
+      - name: Dispatch product name and price changes together with the stock
+        shell: pwsh
+        run: node .github/patches/apply-product-changes.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
+        # Stops the build if any of its targets is missing.
+
       - name: Check the owner fixes in a real browser before building the installer
         shell: pwsh
         run: |

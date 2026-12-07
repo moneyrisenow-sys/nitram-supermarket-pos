@@ -174,6 +174,28 @@ async function dispatchRows(till) {
 // into another field just before that happens, the text lands in the wrong box. Wait for it first.
 const formReady = till => till.page.waitForFunction(() => { const m = document.getElementById('modal'); return !!m && m.contains(document.activeElement) && document.activeElement !== m; });
 const tickLine = (till, product, quantity) => till.page.check(`[data-dispatch-select][aria-label="Select ${product}, quantity ${quantity}"]`);
+// Edit a product the way the Owner does: open its form, change the boxes, save.
+async function editProduct(till, id, fields) {
+  await till.js(i => productForm(i), id);
+  await formReady(till);
+  if (fields.name !== undefined) await till.page.fill('#fn', fields.name);
+  if (fields.buy !== undefined) await till.page.fill('#fb', String(fields.buy));
+  if (fields.price !== undefined) await till.page.fill('#fs', String(fields.price));
+  await till.js(i => saveProduct(i), id);
+}
+const changeRows = till => till.js(() => [...document.querySelectorAll('[data-dispatch-change]')].map(box => {
+  const cells = box.closest('tr').cells;
+  return { product: cells[1].innerText, what: cells[3].innerText.split('\n'), ticked: box.checked };
+}).sort((a, b) => a.product.localeCompare(b.product)));
+const changeCard = till => till.js(() => [...document.querySelectorAll('.card')].find(c => c.innerText.includes('Name and price changes'))?.querySelector('.metric').innerText);
+const sendOffline = async till => { const [download] = await Promise.all([till.page.waitForEvent('download'), till.page.click('#page button:has-text("Dispatch selected offline")')]); return JSON.parse(fs.readFileSync(await download.path(), 'utf8')); };
+async function receiveOnTill(till, dispatch) {
+  await till.tab('Dispatch');
+  await till.page.setInputFiles('#page input[type=file]', { name: 'dispatch.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(dispatch)) });
+  await till.page.waitForSelector('#modal button:has-text("Confirm receipt")');
+}
+const confirmReceipt = async till => { const [reply] = await Promise.all([till.page.waitForEvent('download'), till.page.click('#modal button:has-text("Confirm receipt")')]); await till.wait(200); return reply; };
+const showReply = async (office, reply) => { await office.tab('Dispatch'); await office.page.setInputFiles('#dispatchAckFile', { name: 'reply.json', mimeType: 'application/json', buffer: fs.readFileSync(await reply.path()) }); await office.wait(500); };
 
 // ---------- tests ----------
 const tests = {
@@ -512,6 +534,100 @@ const tests = {
       await office.page.setInputFiles('#dispatchAckFile', { name: 'reply.json', mimeType: 'application/json', buffer: fs.readFileSync(await reply.path()) });
       await office.wait(500);
       same('Owner imports the reply from the Dispatch tab', [await office.js(() => S.stockDispatches[0].status), await office.heading()], ['received', 'Dispatch']);
+      check('no errors on the till', till.errors.length === 0, till.errors);
+    } finally { await till.close(); }
+  },
+
+  async 'A renamed product and a new price are sent with the stock'(office) {
+    const till = await openTill();
+    try {
+      await editProduct(office, 'T1', { name: 'Audit Sugar 2kg', price: 130 });
+      await editProduct(office, 'T2', { buy: 33 });
+      await editProduct(office, 'T3', {});                       // saved without changing anything
+      await office.tab('Dispatch');
+      same('only real changes are listed', await changeRows(office), [
+        { product: 'Audit Milk', what: ['Buying price: 30 → 33'], ticked: false },
+        { product: 'Audit Sugar 2kg', what: ['Name: Audit Sugar → Audit Sugar 2kg', 'Selling price: 100 → 130'], ticked: false }]);
+      same('the card counts them', await changeCard(office), '2');
+      await office.reload();
+      await office.tab('Dispatch');
+      same('they are still waiting after a restart', (await changeRows(office)).length, 2);
+      await adjustStock(office, 'T1', 24);
+      await office.tab('Dispatch');
+      await office.page.check('#dispatchSelectAll');
+      same('Select all ticks stock and changes', [await office.page.innerText('#dispatchSelectedCount'), (await changeRows(office)).every(r => r.ticked)], ['Selected: 1 line(s) · 24 unit(s) · 2 product change(s)', true]);
+      const file = await sendOffline(office);
+      same('the file carries the stock and both changes', [file.items.map(x => [x.productId, x.quantity]), file.changes.map(x => [x.productId, x.name, x.buy, x.price]).sort()], [[['T1', 24]], [['T1', 'Audit Sugar 2kg', 60, 130], ['T2', 'Audit Milk', 33, 50]]]);
+      await office.tab('Dispatch');
+      same('what was sent is no longer waiting', [(await changeRows(office)).length, await changeCard(office)], [0, '0']);
+      await staffSignIn(till, 'Cathy', 'cathy', 'Cashier', '1111');
+      await till.tab('Dispatch');
+      check('the Cashier is not shown the changes list', !(await till.js(() => !!document.querySelector('[data-dispatch-change]'))));
+      await receiveOnTill(till, file);
+      same('the till shows what will change', await till.js(() => [...document.querySelectorAll('#modal [data-product-change]')].map(d => d.dataset.productChange).sort()), ['T1', 'T2']);
+      same('nothing changes before confirming', await till.js(() => [prod('T1').name, prod('T1').price, prod('T1').stock]), ['Audit Sugar', 100, 100]);
+      const reply = await confirmReceipt(till);
+      same('after confirming, the till has the new details', await till.js(() => [prod('T1').name, prod('T1').buy, prod('T1').price, prod('T1').stock, prod('T2').buy, prod('T2').name]), ['Audit Sugar 2kg', 60, 130, 124, 33, 'Audit Milk']);
+      await showReply(office, reply);
+      const record = await office.js(() => S.stockDispatches[0]);
+      same('the Owner sees it received and updated', [record.status, record.acknowledgement.productChanges.applied], ['received', 2]);
+      const history = await office.js(() => document.querySelector('#page').innerText);
+      check('the history says what was sent', history.includes('Audit Sugar 2kg: Name Audit Sugar → Audit Sugar 2kg, Selling price 100 → 130') && history.includes('Product details: 2 updated'));
+      check('no errors on the till', till.errors.length === 0, till.errors);
+    } finally { await till.close(); }
+  },
+
+  async 'A price alone can be sent, an edit put back is not a change, and a missing product is reported'(office) {
+    const till = await openTill();
+    try {
+      await editProduct(office, 'T1', { price: 110 });
+      await editProduct(office, 'T1', { price: 100 });            // put back
+      await office.tab('Dispatch');
+      same('an edit put back is not listed', [(await changeRows(office)).length, await changeCard(office)], [0, '0']);
+      await editProduct(office, 'T2', { name: 'Audit Milk 1L' });
+      await editProduct(office, 'T3', { price: 75 });
+      await editProduct(office, 'T3', { price: 80 });             // changed twice: one line, latest price
+      await office.tab('Dispatch');
+      same('one line per product', (await changeRows(office)).map(r => [r.product, r.what]), [['Audit Bread', ['Selling price: 70 → 80']], ['Audit Milk 1L', ['Name: Audit Milk → Audit Milk 1L']]]);
+      await office.page.check('[data-dispatch-change]');
+      await office.page.check('[data-dispatch-change] >> nth=1');
+      const stockBefore = await office.js(() => [prod('T1').stock, prod('T2').stock, prod('T3').stock]);
+      const file = await sendOffline(office);
+      same('a dispatch of changes alone has no stock lines and takes no stock', [file.items.length, file.changes.length, await office.js(() => [prod('T1').stock, prod('T2').stock, prod('T3').stock])], [0, 2, stockBefore]);
+      await till.js(() => { S.products = S.products.filter(p => p.id !== 'T2'); save(); });
+      await staffSignIn(till, 'Cathy', 'cathy', 'Cashier', '1111');
+      await receiveOnTill(till, file);
+      check('the till warns about the missing product', await till.js(() => !!document.querySelector('#modal [data-product-change-missing]')));
+      const reply = await confirmReceipt(till);
+      same('the product it has is updated', await till.js(() => [prod('T3').price, prod('T3').name, !!prod('T2')]), [80, 'Audit Bread', false]);
+      await showReply(office, reply);
+      const record = await office.js(() => S.stockDispatches[0]);
+      same('the Owner is told one was not found', [record.status, record.acknowledgement.productChanges.applied, record.acknowledgement.productChanges.notFound.map(x => x.productId)], ['received-with-discrepancy', 1, ['T2']]);
+      check('the history says so', (await office.js(() => document.querySelector('#page').innerText)).includes('1 not found on the till'));
+      check('no errors on the till', till.errors.length === 0, till.errors);
+    } finally { await till.close(); }
+  },
+
+  async 'Send all product names and prices changes only what is different'(office) {
+    const till = await openTill();
+    try {
+      await till.js(() => { prod('T1').price = 90; prod('T2').name = 'Old Milk'; save(); });
+      await editProduct(office, 'T3', { price: 71 });             // waiting, and settled by the send-all
+      await office.tab('Dispatch');
+      const total = await office.js(() => S.products.length);
+      const [download] = await Promise.all([office.page.waitForEvent('download'), office.page.click('#page button:has-text("Send all product names and prices")')]);
+      const file = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
+      same('every product is in the file', [file.items.length, file.changes.length], [0, total]);
+      same('the Owner has a short record and nothing is left waiting', await office.js(() => [S.stockDispatches[0].syncAll, S.stockDispatches[0].changes.length, S.stockDispatches[0].changeCount, S.productChanges.length]), [true, 0, total, 0]);
+      await staffSignIn(till, 'Cathy', 'cathy', 'Cashier', '1111');
+      await till.js(() => { prod('T3').price = 71; save(); });
+      await receiveOnTill(till, file);
+      same('only the products that differ are shown', await till.js(() => [...document.querySelectorAll('#modal [data-product-change]')].map(d => d.dataset.productChange).sort()), ['T1', 'T2']);
+      const reply = await confirmReceipt(till);
+      same('the till now matches', await till.js(() => [prod('T1').price, prod('T2').name]), [100, 'Audit Milk']);
+      await showReply(office, reply);
+      const record = await office.js(() => S.stockDispatches[0]);
+      same('acknowledged with the count', [record.status, record.acknowledgement.productChanges.applied], ['received', 2]);
       check('no errors on the till', till.errors.length === 0, till.errors);
     } finally { await till.close(); }
   },
