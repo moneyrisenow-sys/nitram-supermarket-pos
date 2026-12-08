@@ -632,6 +632,24 @@ const tests = {
     } finally { await till.close(); }
   },
 
+  async 'A product list imported from a file is still there after the app restarts'(till) {
+    await till.js(() => { S.activeRole = 'Owner'; });
+    const csv = 'barcode,name,category,buying_price,selling_price,stock\n111,Imported Sugar 1kg,Groceries,100,150,12\n222,Imported Milk 500ml,Dairy,45,60,30\n';
+    await till.js(async text => { await importPortableBackup({ target: { files: [new File([text], 'old-pos-products.csv')], value: '' } }, 'products'); }, csv);
+    await till.wait(600);
+    const names = () => till.js(() => { const list = S.products.map(p => p.name + ':' + p.stock).sort(); return list.length > 5 ? ['the built-in list came back: ' + list.length + ' products'] : list; });
+    same('the import replaced the list', await names(), ['Imported Milk 500ml:30', 'Imported Sugar 1kg:12']);
+    await till.reload();
+    same('after a restart the imported list is still there', await names(), ['Imported Milk 500ml:30', 'Imported Sugar 1kg:12']);
+    await till.js(() => { for (const key of Object.keys(S)) if (/^productlist\d+ImportVersion$/.test(key)) S[key] = 2; save(); });
+    await till.wait(600);
+    await till.reload();
+    same('a list imported by the earlier version of the app (marker saved as 2) also survives its first restart', await names(), ['Imported Milk 500ml:30', 'Imported Sugar 1kg:12']);
+    await till.js(() => { S.sales = S.sales || []; save(); });
+    await till.reload();
+    same('and on later restarts too', await names(), ['Imported Milk 500ml:30', 'Imported Sugar 1kg:12']);
+  },
+
   async 'Everyday selling still works'(till) {
     await openShift(till, 0);
     await sell(till, 'T1', 2); await sell(till, 'T2', 1, 'M-Pesa');
