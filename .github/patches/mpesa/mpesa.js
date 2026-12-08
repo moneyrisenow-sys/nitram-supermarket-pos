@@ -4,16 +4,16 @@
 // the cashier's say-so.
 // The desktop app reaches Safaricom through the Rust command "mpesa_http", because the browser
 // part of the app is not allowed to contact outside websites.
-const NITRAM_MPESA_HOSTS={live:'https://api.safaricom.co.ke',sandbox:'https://sandbox.safaricom.co.ke'};
-const NITRAM_MPESA_DEFAULT_CALLBACK='https://callback.invalid/pay';
+const nitramMpesaHosts={live:'https://api.safaricom.co.ke',sandbox:'https://sandbox.safaricom.co.ke'};
+const nitramMpesaDefaultCallback='https://callback.invalid/pay';
 function nitramMpesaConfig(){
  const m=S.mpesa||{},clean=x=>String(x==null?'':x).trim();
  const till=clean(m.till).replace(/\s/g,'');
- return {enabled:!!m.enabled,env:m.env==='sandbox'?'sandbox':'live',type:m.type==='paybill'?'paybill':'till',till,shortCode:clean(m.shortCode).replace(/\s/g,'')||till,key:clean(m.key),secret:clean(m.secret),passkey:clean(m.passkey),callback:clean(m.callback)||NITRAM_MPESA_DEFAULT_CALLBACK,requireVerified:!!m.requireVerified};
+ return {enabled:!!m.enabled,env:m.env==='sandbox'?'sandbox':'live',type:m.type==='paybill'?'paybill':'till',till,shortCode:clean(m.shortCode).replace(/\s/g,'')||till,key:clean(m.key),secret:clean(m.secret),passkey:clean(m.passkey),callback:clean(m.callback)||nitramMpesaDefaultCallback,requireVerified:!!m.requireVerified};
 }
 function nitramMpesaReady(){const c=nitramMpesaConfig();return c.enabled&&/^\d{4,10}$/.test(c.till)&&/^\d{4,10}$/.test(c.shortCode)&&!!c.key&&!!c.secret&&c.passkey.length>=16}
 function nitramMpesaBlocks(){const d=S.paymentDetails;return S.payment==='M-Pesa'&&nitramMpesaReady()&&nitramMpesaConfig().requireVerified&&!(d&&d.mode==='stk'&&d.verified)}
-function nitramMpesaBase(c){return window.__nitramMpesaBase||NITRAM_MPESA_HOSTS[c.env]}
+function nitramMpesaBase(c){return window.__nitramMpesaBase||nitramMpesaHosts[c.env]}
 function nitramMpesaTiming(){return Object.assign({first:10000,every:5000,max:100000,tick:1000,done:800},window.__nitramMpesaTiming||{})}
 function nitramMpesaPhone(raw){const d=String(raw||'').replace(/[\s+()-]/g,'');if(/^254[17]\d{8}$/.test(d))return d;if(/^0[17]\d{8}$/.test(d))return '254'+d.slice(1);if(/^[17]\d{8}$/.test(d))return '254'+d;return ''}
 function nitramMpesaMask(phone){const local='0'+String(phone||'').slice(3);return local.slice(0,4)+'***'+local.slice(-3)}
@@ -236,7 +236,7 @@ function nitramMpesaSettingsPanel(){
   +'<label>Consumer key<input id="mpesaSetKey" type="password" autocomplete="off" placeholder="'+saved(m.key)+'"></label>'
   +'<label>Consumer secret<input id="mpesaSetSecret" type="password" autocomplete="off" placeholder="'+saved(m.secret)+'"></label>'
   +'<label>Passkey<input id="mpesaSetPasskey" type="password" autocomplete="off" placeholder="'+saved(m.passkey)+'"></label>'
-  +'<label>Callback address (https)<input id="mpesaSetCallback" value="'+escapeScanHtml(m.callback||'')+'" placeholder="'+escapeScanHtml(NITRAM_MPESA_DEFAULT_CALLBACK)+'"><small>Safaricom needs an address to report to. This app checks payment status itself, so you can leave it as it is.</small></label>'
+  +'<label>Callback address (https)<input id="mpesaSetCallback" value="'+escapeScanHtml(m.callback||'')+'" placeholder="'+escapeScanHtml(nitramMpesaDefaultCallback)+'"><small>Safaricom needs an address to report to. This app checks payment status itself, so you can leave it as it is.</small></label>'
   +'</div>'
   +'<div class="preference-row"><div><b>Only allow M-Pesa payments that Safaricom confirmed</b><p class="muted">Hides the manual M-Pesa option, so a cashier cannot record an M-Pesa sale that Safaricom did not confirm. If the internet is down, M-Pesa sales cannot be made.</p></div><label class="switch"><input id="mpesaSetRequire" type="checkbox" '+(c.requireVerified?'checked':'')+'><span></span></label></div>'
   +'<div class="settings-actions"><button class="btn" onclick="nitramMpesaSaveSettings()">Save M-Pesa Settings</button><button class="ghost" onclick="nitramMpesaTestKeys()">Test the keys</button><button class="ghost" onclick="nitramMpesaTestPrompt()">Send a KES 1 test prompt</button></div>'
