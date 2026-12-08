@@ -42,7 +42,7 @@ edit('dist/app.js', app => {
   // 2. Remove the one-time "load the built-in catalogue" step. Product import changes the version number
   //    this step looks at, so with an empty list it would erase imported products on the next start.
   app = swapOnce(app,
-    /if\(S\.productlist\d+ImportVersion!==1\)\s*\{\s*S\.products=JSON\.parse\(JSON\.stringify\(ROBIPOS_PRODUCTS\)\);\s*S\.productlist\d+ImportVersion=1;\s*S\.productlist\d+ImportedAt='[^']*';\s*\}/,
+    /if\(S\.productlist\d+ImportVersion(?:!==1|==null)\)\s*\{\s*S\.products=JSON\.parse\(JSON\.stringify\(ROBIPOS_PRODUCTS\)\);\s*S\.productlist\d+ImportVersion=1;\s*S\.productlist\d+ImportedAt='[^']*';\s*\}/,
     '', 'catalogue loading step');
   // 3. Names, file names and file formats.
   for (const [find, put] of [
