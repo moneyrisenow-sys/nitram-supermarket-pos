@@ -9,6 +9,8 @@
 //  * the keys are never held by the web part. It writes a marker such as {{mpesa.basic}} and the
 //    gate swaps in the saved key just before the request leaves this computer.
 const GATE_MAX_REQUEST:usize=20000;
+// A till receipt with many lines is larger than a payment prompt, so the KRA service may send a bigger request.
+fn gate_request_cap(service:&str)->usize{if service=="kra"{65536}else{GATE_MAX_REQUEST}}
 const GATE_MAX_REPLY:usize=1_048_576;
 
 fn gate_err(kind:&str,message:&str)->String{format!("{}|{}",kind,message)}
@@ -227,6 +229,12 @@ mod gate_core_tests{
   assert!(!gate_header_ok("mpesa","Auth orization","x")&&!gate_header_ok("mpesa","","x"));
   assert!(gate_header_ok("kra","tin","P000000000A")&&gate_header_ok("kra","bhfId","00")&&gate_header_ok("kra","cmcKey","k"));
   assert!(!gate_header_ok("kra","Authorization","x"));
+ }
+ #[test] fn only_the_kra_service_may_send_a_larger_request(){
+  assert_eq!(gate_request_cap("mpesa"),20000);
+  assert_eq!(gate_request_cap("relay"),20000);
+  assert_eq!(gate_request_cap("kra"),65536);
+  assert_eq!(gate_request_cap("anything-else"),20000);
  }
  #[test] fn base64_matches_the_standard(){
   assert_eq!(gate_b64(b""),"");assert_eq!(gate_b64(b"f"),"Zg==");assert_eq!(gate_b64(b"fo"),"Zm8=");assert_eq!(gate_b64(b"foo"),"Zm9v");assert_eq!(gate_b64(b"foob"),"Zm9vYg==");assert_eq!(gate_b64(b"fooba"),"Zm9vYmE=");assert_eq!(gate_b64(b"foobar"),"Zm9vYmFy");

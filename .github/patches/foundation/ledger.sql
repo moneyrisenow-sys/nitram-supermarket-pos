@@ -212,6 +212,14 @@ SELECT json_object('rows',json(COALESCE((SELECT json_group_array(json(j)) FROM (
  AND (json_extract(?1,'$.to') IS NULL OR f.created_at<json_extract(?1,'$.to'))
  ORDER BY f.created_at DESC,f.invc_no DESC LIMIT COALESCE(json_extract(?1,'$.limit'),1000) OFFSET COALESCE(json_extract(?1,'$.offset'),0))),'[]')))
 
+-- op: fiscal_family
+-- Every attempt that belongs to one receipt: the base reference itself and base~2, base~3 ...
+SELECT json_object('rows',json(COALESCE((SELECT json_group_array(json(j)) FROM (
+ SELECT j FROM fiscal_docs_json f
+ WHERE f.env=json_extract(?1,'$.env') AND f.doc_type=json_extract(?1,'$.doc_type')
+ AND (f.local_ref=json_extract(?1,'$.base') OR substr(f.local_ref,1,length(json_extract(?1,'$.base'))+1)=json_extract(?1,'$.base')||'~')
+ ORDER BY f.invc_no)),'[]')))
+
 -- op: fiscal_counts
 SELECT json_object('counts',json(COALESCE((SELECT json_group_object(status,n) FROM (
  SELECT status,count(*) AS n FROM fiscal_docs WHERE json_extract(?1,'$.env') IS NULL OR env=json_extract(?1,'$.env') GROUP BY status)),'{}')))

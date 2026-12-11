@@ -64,7 +64,7 @@ fn gate_fetch(program:&str,config:&str,method:&str)->Result<(String,u16),String>
 async fn gate_http(app:tauri::AppHandle,service:String,method:String,url:String,headers:Vec<(String,String)>,body:Option<String>,capture:Option<String>)->Result<GateReply,GateFailure>{
  let work=move||->Result<GateReply,String>{
   if method!="GET"&&method!="POST"{return Err(gate_err("refused","That request type is not allowed."))}
-  if body.as_ref().map(|b|b.len()).unwrap_or(0)>GATE_MAX_REQUEST{return Err(gate_err("refused","The request is too large."))}
+  if body.as_ref().map(|b|b.len()).unwrap_or(0)>gate_request_cap(&service){return Err(gate_err("refused","The request is too large."))}
   if url.contains("{{"){return Err(gate_err("refused","That internet address is not allowed."))}
   let (host,path)=gate_parse_https(&url)?;
   let file=secrets_file(&app)?;

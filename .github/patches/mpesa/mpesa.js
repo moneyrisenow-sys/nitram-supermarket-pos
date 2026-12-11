@@ -537,7 +537,7 @@ async function nitramMpesaFinish(run){
  if(used){nitramMpesaStop(run,'This payment was already used','Receipt '+used.receipt+' already used this payment. Do not complete this sale again.','M-Pesa payment already used');return}
  S.payment='M-Pesa';
  S.paymentDetails={method:'M-Pesa',phone:run.phone,status:'confirmed',reference:'',mode:'stk',verified:true,checkoutRequestId:run.checkoutId||'',merchantRequestId:run.merchantId||'',attemptId:run.attemptId,mpesaReceipt:String(row.data.mpesaReceipt||''),verifiedAt:new Date().toISOString()};
- save();window._nitramMpesaRun=null;closeModal();completeSale();
+ save();window._nitramMpesaRun=null;closeModal();await completeSale();
  const sale=S.sales&&S.sales[0];
  if(sale&&sale.paymentDetails&&sale.paymentDetails.checkoutRequestId===row.checkout_id){
   // The sale is saved first; only then is the payment marked as used.
