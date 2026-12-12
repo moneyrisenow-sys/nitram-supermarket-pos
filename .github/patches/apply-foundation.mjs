@@ -41,6 +41,10 @@ main = replaceOnce(main, 'Register the foundation commands', 'tauri::generate_ha
   'tauri::generate_handler![storage_info,print_receipt,gate_http,secret_set,secret_delete,secret_status,ledger_call]');
 // The ledger tables are added to the existing database file when the app starts. If it cannot be
 // done the POS still opens (sales and stock do not depend on it) and says why on the console.
+// The business data (sales, products) can never be wiped from this computer while it holds KRA invoice or M-Pesa payment records.
+main = replaceOnce(main, 'Refuse to wipe the business data while fiscal records exist',
+  'let result=open_db(&cfg.path).and_then(|c|c.execute("DELETE FROM pos_state WHERE id=1",[]).map_err(|e|e.to_string()));',
+  'let result=open_db(&cfg.path).and_then(|c|{if ledger_holds_records(&c){return Err("This computer holds KRA invoice or M-Pesa payment records, so the sales cannot be erased.".to_string())}c.execute("DELETE FROM pos_state WHERE id=1",[]).map_err(|e|e.to_string())});');
 main = replaceOnce(main, 'Prepare the ledger at start', 'open_db(&path).map_err(std::io::Error::other)?;',
   'open_db(&path).map_err(std::io::Error::other)?;\n  if let Err(e)=ledger_prepare(&path){eprintln!("ledger: {}",e);}');
 

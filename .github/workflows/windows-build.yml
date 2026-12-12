@@ -152,6 +152,11 @@ jobs:
         run: node .github/patches/apply-etims.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
         # Web part. It reaches KRA only through the gate above, which allows the KRA Sandbox address only. Stops the build if any target is missing.
 
+      - name: Add the recovery backup of the payment and KRA records
+        shell: pwsh
+        run: node .github/patches/apply-recovery.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
+        # Owner-only encrypted backup, and a Restore Backup / Reset that can never remove a sale KRA or Safaricom already know about. Must run after the eTIMS step.
+
       - name: Check the owner fixes in a real browser before building the installer
         shell: pwsh
         run: |
@@ -165,6 +170,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "M-Pesa prompt behaviour checks failed. No installer was built." }
           node .github/tests/etims.behaviour.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
           if ($LASTEXITCODE -ne 0) { throw "KRA eTIMS behaviour checks failed. No installer was built." }
+          node .github/tests/recovery.behaviour.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
+          if ($LASTEXITCODE -ne 0) { throw "Recovery backup behaviour checks failed. No installer was built." }
           python .github/tests/ledger.sql.test.py
           if ($LASTEXITCODE -ne 0) { throw "Payment and KRA ledger checks failed. No installer was built." }
           node .github/tests/relay.worker.test.cjs

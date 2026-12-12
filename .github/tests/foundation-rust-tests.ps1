@@ -38,6 +38,6 @@ try {
   $m = [regex]::Match(($out | Out-String), "test result: ok\. (\d+) passed")
   if (-not $m.Success) { throw "Could not read the Rust test result." }
   $n = [int]$m.Groups[1].Value
-  if ($n -lt 31) { throw "Only $n Rust tests ran; expected 31." }
+  if ($n -lt 33) { throw "Only $n Rust tests ran; expected 33." }
   Write-Host "Foundation Rust tests passed: $n (SIMULATED level, real SQLite and real Windows DPAPI)."
 } finally { Pop-Location }

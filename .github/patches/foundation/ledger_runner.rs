@@ -82,12 +82,17 @@ fn ledger_prepare(path:&std::path::Path)->Result<(),String>{
  ledger_migrate(&conn)
 }
 
+// True when this computer holds KRA invoice or M-Pesa payment records. Those can never be deleted, and the sales
+// they belong to must not be wiped either, so "reset" of the business data is refused while any exist.
+fn ledger_holds_records(c:&Connection)->bool{
+ c.query_row("SELECT (SELECT count(*) FROM fiscal_docs)+(SELECT count(*) FROM payment_attempts)",[],|r|r.get::<_,i64>(0)).map(|n|n>0).unwrap_or(false)
+}
 #[cfg(test)]
 mod ledger_runner_tests{
  use super::*;
  fn fresh()->Connection{let c=Connection::open_in_memory().unwrap();ledger_migrate(&c).unwrap();c}
  #[test] fn every_operation_in_the_file_can_be_found(){
-  for op in ["pay_create","pay_update","pay_event","pay_get","pay_list","pay_events","cb_put","cb_pending","cb_handled","fiscal_create","fiscal_update","fiscal_event","fiscal_get","fiscal_list","fiscal_counts","fiscal_events","kv_set","kv_get","kv_list"]{
+  for op in ["pay_create","pay_update","pay_event","pay_get","pay_list","pay_events","cb_put","cb_pending","cb_handled","fiscal_create","fiscal_update","fiscal_event","fiscal_get","fiscal_list","fiscal_counts","fiscal_events","kv_set","kv_get","kv_list","fiscal_family","rec_summary","rec_export_docs","rec_export_fevents","rec_export_pay","rec_export_pevents","rec_export_cb","rec_export_kv","rec_export_counters","rec_import_docs","rec_import_fevents","rec_import_pay","rec_import_pevents","rec_import_cb","rec_import_kv","rec_import_counters","rec_import_finish","kra_counter_raise"]{
    assert!(ledger_statements(op).map(|s|s.len()>=1).unwrap_or(false),"{} is missing",op);
   }
   assert!(ledger_statements("nonsense").is_none());
@@ -156,6 +161,40 @@ mod ledger_runner_tests{
   // starting again changes nothing and does not overwrite the copy
   ledger_prepare(&db).unwrap();
   let _=std::fs::remove_dir_all(&dir);
+ }
+ #[test] fn the_business_data_cannot_be_wiped_while_records_exist(){
+  let mut c=fresh();
+  assert!(!ledger_holds_records(&c),"a new computer holds nothing");
+  ledger_run(&mut c,"pay_create","{\"id\":\"pa1\",\"idem\":\"k1\",\"sale_ref\":\"1\",\"data\":{\"amount\":5}}").unwrap();
+  assert!(ledger_holds_records(&c),"a payment record is held");
+  let mut d=fresh();
+  ledger_run(&mut d,"fiscal_create","{\"id\":\"a\",\"local_ref\":\"1\",\"doc_type\":\"sale\",\"env\":\"sandbox\",\"bhf\":\"00\",\"data\":{\"request\":{\"x\":1}}}").unwrap();
+  assert!(ledger_holds_records(&d),"an invoice record is held");
+ }
+ #[test] fn a_recovery_merge_adds_moves_forward_and_never_lowers(){
+  let mut c=fresh();
+  let doc="{\"rows\":[{\"id\":\"fd-1\",\"local_ref\":\"000201\",\"doc_type\":\"sale\",\"env\":\"sandbox\",\"bhf\":\"00\",\"invc_no\":7,\"status\":\"unknown\",\"created_at\":\"2026-12-01T10:00:00.000Z\",\"updated_at\":\"2026-12-01T10:00:00.000Z\",\"data\":{\"request\":{\"totAmt\":1}}}]}";
+  let r=ledger_run(&mut c,"rec_import_docs",doc).unwrap();
+  assert!(r.contains("\"conflicts\":[]"),"{}",r);
+  let newer=doc.replace("\"unknown\"","\"accepted\"").replace("\"updated_at\":\"2026-12-01T10:00:00.000Z\"","\"updated_at\":\"2026-12-02T10:00:00.000Z\"");
+  ledger_run(&mut c,"rec_import_docs",&newer).unwrap();
+  let st:String=c.query_row("SELECT status FROM fiscal_docs WHERE id='fd-1'",[],|r|r.get(0)).unwrap();
+  assert_eq!(st,"accepted","a newer copy moves the invoice forward");
+  ledger_run(&mut c,"rec_import_docs",doc).unwrap();
+  let st:String=c.query_row("SELECT status FROM fiscal_docs WHERE id='fd-1'",[],|r|r.get(0)).unwrap();
+  assert_eq!(st,"accepted","an older copy cannot move it back");
+  ledger_run(&mut c,"rec_import_finish","{}").unwrap();
+  let next:i64=c.query_row("SELECT next FROM kra_counters WHERE env='sandbox' AND bhf='00'",[],|r|r.get(0)).unwrap();
+  assert_eq!(next,8,"the counter is above the highest invoice number");
+  ledger_run(&mut c,"rec_import_counters","{\"rows\":[{\"env\":\"sandbox\",\"bhf\":\"00\",\"next\":2}]}").unwrap();
+  let next:i64=c.query_row("SELECT next FROM kra_counters WHERE env='sandbox' AND bhf='00'",[],|r|r.get(0)).unwrap();
+  assert_eq!(next,8,"a file cannot lower the counter");
+  let r=ledger_run(&mut c,"kra_counter_raise","{\"env\":\"sandbox\",\"bhf\":\"00\",\"to\":3}").unwrap();
+  assert!(r.contains("\"next\":8"),"{}",r);
+  let r=ledger_run(&mut c,"kra_counter_raise","{\"env\":\"sandbox\",\"bhf\":\"00\",\"to\":50}").unwrap();
+  assert!(r.contains("\"next\":50"),"{}",r);
+  let r=ledger_run(&mut c,"kra_counter_raise","{\"env\":\"sandbox\",\"bhf\":\"00\",\"to\":99999999}").unwrap();
+  assert!(r.contains("\"next\":50"),"a typing mistake of more than a million is refused: {}",r);
  }
  #[test] fn an_unknown_operation_is_refused(){
   let mut c=fresh();
