@@ -125,6 +125,8 @@ function pretendSafaricom() {
             if (!p.expiredOnce) { p.expiredOnce = true; good.delete(bearer); return json(res, 401, { requestId: 'r' + ++counter, errorCode: '404.001.03', errorMessage: 'Invalid Access Token' }); }
             return p.queries > 2 ? paid() : pending();
           case '09': return paid();
+          // The Sandbox was seen answering a status check with a text code instead of a result number.
+          case '14': return p.force === 'paid' ? paid() : done('SFC_IC0003', 'The receiver party information is invalid');
           default: return pending();
         }
       }
@@ -703,10 +705,12 @@ const tests = {
     await sendPrompt(till, '0711000001');
     await waitBox(till, 'could not be sent');
     same('live uses the live address and starts with the access token', till.seenUrls.map(u => u.method + ' ' + u.url), ['GET https://api.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials']);
-    await till.js(() => { closeModal(); window._nitramMpesaRun = null; S.mpesa.env = 'sandbox'; save(); });
+    await till.js(() => { closeModal(); window._nitramMpesaRun = null; S.mpesa.env = 'sandbox'; save(); S.settingsTab = 'mpesa'; render('settings'); });
     till.seenUrls.length = 0;
-    await chooseMpesa(till);
-    await sendPrompt(till, '0711000001');
+    // In Sandbox the prompt can only be sent from the Settings test button, never at checkout.
+    await till.page.click('#page button:has-text("Send a KES 1 test prompt")');
+    await till.page.fill('#mpesaPhone', '0711000001');
+    await till.page.click('#mpesaStart button:has-text("Send KES 1 prompt")');
     await waitBox(till, 'could not be sent');
     same('sandbox uses the sandbox address', till.seenUrls.map(u => u.url), ['https://sandbox.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials']);
     check('the Consumer secret is not in the message shown to the cashier', !(await boxText(till)).includes('s:'));
@@ -1099,9 +1103,65 @@ const tests = {
     const text = fs.readFileSync(file, 'utf8'); fs.unlinkSync(file);
     check('the file lists the payment with its Safaricom request number and a hidden phone number', text.includes(row.checkout_id) && text.includes('0711***007') && !text.includes('254711000007') && !text.includes('0711000007'), text);
     check('and has the columns an accountant needs', /Time \(Nairobi\)","Sale reference","State","Amount KES"/.test(text) && /Used by receipt/.test(text) && /Owner note/.test(text));
+    check('and says which mode each payment was made in, and what Safaricom answered', /"Mode","Result code","Result text","Callback said","Callback code","Callback received \(Nairobi\)","Unclear status answer"/.test(text) && /"Live"/.test(text), text);
     await till.js(() => { S.activeRole = 'Cashier'; });
     const blocked = await till.js(() => { let downloaded = false; const click = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { downloaded = true; }; return nitramMpesaExport().then(() => { HTMLAnchorElement.prototype.click = click; return downloaded; }); });
     check('a cashier cannot export them', blocked === false);
+  },
+
+  // ================= found in the first real Sandbox test (2026-12-13): Sandbox must stay a test, and odd answers are not verdicts =================
+
+  async 'Sandbox mode is test only: checkout never offers or sends M-Pesa prompts for real sales'(till) {
+    await switchOn(till, { env: 'sandbox', requireVerified: true });
+    same('in Sandbox, prompts are not ready for checkout, and the Owner\'s "only confirmed payments" rule does not block manual M-Pesa', await till.js(() => [nitramMpesaReady(), nitramMpesaBlocks(), nitramMpesaConfigured()]), [false, false, true]);
+    await cartOf(till, ['T1']);
+    await chooseMpesa(till);
+    const shown = await modalText(till);
+    check('the cashier gets the usual manual M-Pesa screen, with no Send prompt button', !shown.includes('Send M-Pesa prompt') && shown.includes('Record manual M-Pesa'), shown);
+    same('nothing was sent to Safaricom and nothing was written to the payment ledger', [await till.fake.count('push'), await till.fake.count('token'), (await till.attempts()).length], [0, 0, 0]);
+    await till.js(() => closeModal());
+    const direct = await till.js(async () => { const run = { id: Date.now(), mode: 'sale', amount: 150, phone: '254711000001', account: 'X', state: 'sending', startedAt: Date.now() }; await nitramMpesaLaunch(run); return [run.state, run.title]; });
+    same('even a direct attempt to send a sale prompt in Sandbox is refused', direct, ['error', 'Not sent']);
+    same('still nothing sent, nothing recorded, no sale', [await till.fake.count('push'), (await till.attempts()).length, await sales(till)], [0, 0, 0]);
+    await till.js(() => { S.settingsTab = 'mpesa'; render('settings'); });
+    check('the Owner is told plainly that Sandbox is test only', (await till.js(() => document.querySelector('#page').innerText)).includes('Sandbox mode: test only'));
+    await till.js(() => { S.mpesa.env = 'live'; save(); });
+    same('switching back to Live makes the same settings ready for checkout again', await till.js(() => nitramMpesaReady()), true);
+  },
+
+  async 'The KES 1 test prompt works in Sandbox even with the switch off, says so, and is recorded as Sandbox'(till) {
+    await switchOn(till, { enabled: false, env: 'sandbox' });
+    await till.js(() => { S.settingsTab = 'mpesa'; render('settings'); });
+    await till.page.click('#page button:has-text("Send a KES 1 test prompt")');
+    const dialog = await modalText(till);
+    check('the dialog says Sandbox and tells the Owner to cancel a prompt that shows up on a real phone', dialog.includes('(Sandbox)') && dialog.includes('do not enter an M-Pesa PIN'), dialog);
+    await till.page.fill('#mpesaPhone', '0711000009');
+    await till.page.click('#mpesaStart button:has-text("Send KES 1 prompt")');
+    await waitBox(till, 'Payment received');
+    await till.page.click('#mpesaBox button:has-text("Close")');
+    await till.wait(300);
+    const [row] = await till.attempts();
+    same('the record says it was a Sandbox test, and no sale was made', [row.data.env, row.data.mode, row.status, await sales(till)], ['sandbox', 'test', 'settled', 0]);
+  },
+
+  async 'A status answer that is not a result number is not a failure: it is written down and the prompt stays open'(till) {
+    await switchOn(till);
+    await cartOf(till, ['T1']);
+    await chooseMpesa(till);
+    await sendPrompt(till, '0711000014');
+    await waitBox(till, 'No answer yet');
+    const text = await boxText(till);
+    check('the screen does not say the payment failed, and never shows a code of NaN', !/failed|NaN/i.test(text), text);
+    const [row] = await till.attempts();
+    same('the prompt is still open in the ledger, and Safaricom\'s unfamiliar code is kept exactly as it came', [row.status, row.data.oddQueryCode, row.data.oddQueryDesc], ['prompt_sent', 'SFC_IC0003', 'The receiver party information is invalid']);
+    same('the unclear answer is in the payment story exactly once, however many times Safaricom was asked', [(await till.events(row.id)).filter(n => n === 'status_query_unclear').length, (await till.fake.count('query')) > 1], [1, true]);
+    same('no sale and no stock taken', await till.js(() => [S.sales.length, prod('T1').stock]), [0, 100]);
+    same('it does not need the Owner yet (nothing is wrong with the money)', await till.js(r => nitramMpesaAttention(r, Date.now()), row), '');
+    // Safaricom settles it for real later: the sale then completes normally.
+    till.fake.force(row.checkout_id, 'paid');
+    await till.page.click('#mpesaBox button:has-text("Check again")');
+    await till.page.waitForFunction(() => S.sales.length === 1, null, { timeout: 10000 });
+    same('a real answer afterwards completes the sale, with one prompt only', [await sales(till), await till.fake.count('push'), (await till.attempt(row.id)).status], [1, 1, 'matched']);
   },
 };
 

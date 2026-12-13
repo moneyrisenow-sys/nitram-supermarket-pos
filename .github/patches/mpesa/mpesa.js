@@ -28,7 +28,12 @@ function nitramMpesaKeysSaved(){
  return !!(S.mpesa&&S.mpesa.keysSaved);
 }
 function nitramMpesaRelaySaved(){const k=window._nitramKeys;return !!(k.relayHost&&k.names.includes('relay.pathToken')&&k.names.includes('relay.token'))}
-function nitramMpesaReady(){const c=nitramMpesaConfig();return c.enabled&&/^\d{4,10}$/.test(c.till)&&/^\d{4,10}$/.test(c.shortCode)&&nitramMpesaKeysSaved()&&nitramMpesaRelaySaved()&&window._nitramLedgerOk!==false}
+// Everything needed to send a prompt is filled in (whether or not the Owner has switched prompts on for checkout).
+function nitramMpesaConfigured(){const c=nitramMpesaConfig();return /^\d{4,10}$/.test(c.till)&&/^\d{4,10}$/.test(c.shortCode)&&nitramMpesaKeysSaved()&&nitramMpesaRelaySaved()&&window._nitramLedgerOk!==false}
+// Checkout uses M-Pesa prompts only when the Owner switched them on AND the mode is Live. Sandbox is Safaricom's test area:
+// what it answers is not real money, so it must never be able to complete a real sale. The KES 1 test prompt in Settings
+// works in both modes.
+function nitramMpesaReady(){const c=nitramMpesaConfig();return c.enabled&&c.env==='live'&&nitramMpesaConfigured()}
 function nitramMpesaBlocks(){const d=S.paymentDetails;return S.payment==='M-Pesa'&&nitramMpesaReady()&&nitramMpesaConfig().requireVerified&&!(d&&d.mode==='stk'&&d.verified)}
 function nitramMpesaBase(c){return window.__nitramMpesaBase||nitramMpesaHosts[c.env]}
 function nitramMpesaTiming(){return Object.assign({first:10000,every:5000,max:100000,tick:1000,done:800,sweep:15000,sweepAfter:20000,boot:800,backoff:15000,minute:60000},window.__nitramMpesaTiming||{})}
@@ -128,7 +133,13 @@ async function nitramMpesaPush(c,amount,phone,account){
 async function nitramMpesaQuery(c,checkoutId){
  let r;try{r=await nitramMpesaApi(c,'/mpesa/stkpushquery/v1/query',Object.assign(nitramMpesaSecurity(c),{CheckoutRequestID:checkoutId}))}catch(e){return {state:'unknown',detail:String(e.message||e)}}
  const j=r.json||{};
- if(j.ResultCode!==undefined&&j.ResultCode!==null&&String(j.ResultCode)!==''){const code=Number(j.ResultCode);return code===0?{state:'paid'}:{state:'failed',code,desc:String(j.ResultDesc||'')}}
+ if(j.ResultCode!==undefined&&j.ResultCode!==null&&String(j.ResultCode).trim()!==''){
+  const raw=String(j.ResultCode).trim();
+  // Only a plain number is one of Safaricom's final answers. A text code (for example an error name) is not a verdict:
+  // it is kept as it came, shown to the Owner, and the prompt stays open until a real answer or callback arrives.
+  if(!/^\d{1,6}$/.test(raw))return {state:'unknown',rawCode:raw.slice(0,40),rawDesc:String(j.ResultDesc||'').slice(0,160),detail:'Safaricom answered the status check with a code that is not a result number: '+raw.slice(0,40)+' '+String(j.ResultDesc||'').slice(0,120)};
+  const code=Number(raw);return code===0?{state:'paid'}:{state:'failed',code,desc:String(j.ResultDesc||'')}
+ }
  if(String(j.errorCode||'')==='500.001.1001'||/being processed/i.test(String(j.errorMessage||j.ResultDesc||'')))return {state:'pending'};
  return {state:'unknown',detail:nitramMpesaProblem(r)};
 }
@@ -138,7 +149,7 @@ function nitramMpesaFailText(q){
  if(code===1037)return ['No answer','The prompt timed out. The customer did not enter their PIN in time.'];
  if(code===1)return ['Not enough M-Pesa balance','The customer does not have enough M-Pesa balance.'];
  if(code===2001)return ['Wrong PIN','The customer entered the wrong M-Pesa PIN.'];
- return ['Payment failed',(q.desc||'Safaricom did not complete the payment.')+' (code '+q.code+')'];
+ return ['Payment failed',(q.desc||'Safaricom did not complete the payment.')+' (code '+(q.code===undefined||q.code===null||q.code===''?'not given':q.code)+')'];
 }
 
 // ---- the payment ledger: what is known about each prompt, saved before and after every step ----
@@ -156,6 +167,10 @@ async function nitramPayGet(args){return (await nitramLedger('pay_get',args)).ro
 async function nitramMpesaRecord(attemptId,q,source){
  const row=await nitramPayGet({id:attemptId});if(!row)return null;
  const d=row.data||{},now=new Date().toISOString();
+ // An answer that is not a result number settles nothing. It is written down once, so the Owner can see what Safaricom said.
+ if(q.state==='unknown'&&q.rawCode&&['prompt_sent','unknown_push'].includes(row.status)&&d.oddQueryCode!==q.rawCode){
+  try{const r=await nitramPayUpdate(attemptId,[row.status],row.status,{oddQueryCode:q.rawCode,oddQueryDesc:q.rawDesc||'',oddQueryAt:now},{name:'status_query_unclear',detail:{code:q.rawCode,desc:q.rawDesc||'',source}});return r.row||row}catch(e){return row}
+ }
  if(q.state!=='paid'&&q.state!=='failed')return row;
  const final=['matched','settled'].includes(row.status);
  const flag=async(reason,detail)=>{
@@ -341,6 +356,7 @@ function nitramMpesaBoot(){
 function nitramMpesaWhole(){const t=Math.round(total()*100)/100;return t>=1&&Number.isInteger(t)?t:0}
 // Checks the same things Complete Sale checks, before any money is asked for.
 function nitramMpesaSaleProblem(){
+ if(nitramMpesaConfig().env!=='live')return 'M-Pesa prompts for sales are not used while the mode is Sandbox (test only). Record the payment by hand, or ask the Owner.';
  if(S.requireShift!==false&&!S.shift?.open)return 'Open a cashier shift before taking a payment.';
  if(!S.cart.length)return 'Add an item first.';
  for(const item of S.cart){const p=prod(item.id);if(!p||!Number.isInteger(Number(item.qty))||Number(item.qty)<1||Number(item.qty)>Number(p.stock))return 'Stock changed or is insufficient for '+(p?p.name:item.id)+'. Review the cart.'}
@@ -421,6 +437,7 @@ async function nitramMpesaLaunch(run){
  const c=nitramMpesaConfig(),saleRef=run.mode==='test'?'TEST-'+run.id:String(S.cartReference||'');
  const fail=(title,message,state)=>{if(window._nitramMpesaRun!==run)return;run.state=state||'error';run.title=title;run.message=message;nitramMpesaPaint(run)};
  try{
+  if(run.mode==='sale'&&c.env!=='live')return fail('Not sent','M-Pesa prompts for sales are not used while the mode is Sandbox (test only). Nothing was sent. Record the payment by hand.');
   if(run.mode==='sale'){
    const earlier=await nitramMpesaEarlier(saleRef,run.amount);
    if(earlier){return fail('Earlier prompt not finished','The last prompt for this sale has not been reported as paid or failed by Safaricom, so another prompt is not sent. Wait a minute and press Check again.','uncertain')}
@@ -475,12 +492,14 @@ async function nitramMpesaPoll(run,resumed){
     const last=await nitramMpesaQuery(nitramMpesaConfig(),run.checkoutId);
     if(window._nitramMpesaRun!==run||run.state!=='waiting')break;
     if(last.state==='paid'||last.state==='failed'){await nitramMpesaApply(run,last,false);break}
+    if(last.state==='unknown'&&last.rawCode)await nitramMpesaRecord(run.attemptId,last,'status query').catch(()=>{});
     run.state='timeout';run.title='No answer yet';run.message='The customer has not paid. If they are still trying, press Check again. Otherwise send the prompt again.';nitramMpesaPaint(run);break;
    }
    if(elapsed>=T.first&&Date.now()-lastQuery>=T.every&&!busy){
     busy=true;const q=await nitramMpesaQuery(nitramMpesaConfig(),run.checkoutId);busy=false;lastQuery=Date.now();
     if(window._nitramMpesaRun!==run||run.state!=='waiting')break;
     if(q.state==='paid'||q.state==='failed'){await nitramMpesaApply(run,q,false);break}
+    if(q.state==='unknown'&&q.rawCode)await nitramMpesaRecord(run.attemptId,q,'status query').catch(()=>{});
     // The ledger may already know more than this screen (a callback was checked by the recovery sweep).
     const row=await nitramPayGet({id:run.attemptId}).catch(()=>null);
     if(row&&(row.status==='confirmed'||row.status==='failed')){await nitramMpesaApply(run,{state:row.status==='confirmed'?'paid':'failed',code:row.data&&row.data.resultCode,desc:row.data&&row.data.resultDesc},false);break}
@@ -577,7 +596,8 @@ function nitramMpesaStatusLine(){
  if(!has('mpesa.consumerKey'))missing.push('Consumer key');if(!has('mpesa.consumerSecret'))missing.push('Consumer secret');if(!has('mpesa.passkey'))missing.push('Passkey');
  if(!nitramMpesaRelaySaved())missing.push('Callback relay address and passwords');
  if(window._nitramLedgerOk===false)return '<div class="payment-note"><b>The payment record could not be opened.</b> M-Pesa prompts are paused so no payment can go unrecorded. Close and reopen NITRAM. If this stays, contact support.</div>';
- if(c.enabled&&!missing.length)return '<div class="security-status"><span class="status-dot"></span><div><b>M-Pesa prompts are ON ('+(c.env==='live'?'Live: real money':'Sandbox: test only')+')</b><p class="muted">The cashier can send a prompt to the customer\'s phone at checkout.</p></div></div>';
+ if(c.enabled&&!missing.length&&c.env!=='live')return '<div class="payment-note"><b>Sandbox mode: test only.</b> Checkout does not use M-Pesa prompts while the mode is Sandbox, so cashiers record M-Pesa payments by hand, as before. The KES 1 test prompt below still works. Set the mode to Live when you want prompts at checkout.</div>';
+ if(c.enabled&&!missing.length)return '<div class="security-status"><span class="status-dot"></span><div><b>M-Pesa prompts are ON (Live: real money)</b><p class="muted">The cashier can send a prompt to the customer\'s phone at checkout.</p></div></div>';
  return '<div class="payment-note"><b>M-Pesa prompts are OFF.</b> '+(missing.length?'Still needed: '+missing.join(', ')+'.':'Turn the switch on and save.')+' Until then, M-Pesa sales are recorded by hand.</div>';
 }
 function nitramMpesaRelayLine(){
@@ -651,8 +671,8 @@ async function nitramMpesaExport(){
  if(S.activeRole!=='Owner')return toast('Only the Owner can do this');
  let rows;try{rows=(await nitramLedger('pay_list',{limit:5000})).rows}catch(e){return toast('The payment record could not be read')}
  const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
- const head=['Time (Nairobi)','Sale reference','State','Amount KES','Customer (hidden)','CheckoutRequestID','MerchantRequestID','M-Pesa code','Used by receipt','Cashier cancelled','Needs attention','Owner note'];
- const lines=[head.map(q).join(',')].concat(rows.map(r=>{const d=r.data||{};return [nitramNairobi(r.created_at),r.sale_ref,nitramMpesaStates[r.status]||r.status,d.amount,d.phone?nitramMpesaMask(d.phone):'',r.checkout_id||'',d.merchantId||'',d.mpesaReceipt||'',d.receipt||'',d.cashierCancelled?'yes':'',nitramMpesaAttention(r,Date.now())||'',d.resolution?d.resolution.note:''].map(q).join(',')}));
+ const head=['Time (Nairobi)','Sale reference','State','Amount KES','Customer (hidden)','CheckoutRequestID','MerchantRequestID','M-Pesa code','Used by receipt','Cashier cancelled','Needs attention','Owner note','Mode','Result code','Result text','Callback said','Callback code','Callback received (Nairobi)','Unclear status answer'];
+ const lines=[head.map(q).join(',')].concat(rows.map(r=>{const d=r.data||{};return [nitramNairobi(r.created_at),r.sale_ref,nitramMpesaStates[r.status]||r.status,d.amount,d.phone?nitramMpesaMask(d.phone):'',r.checkout_id||'',d.merchantId||'',d.mpesaReceipt||'',d.receipt||'',d.cashierCancelled?'yes':'',nitramMpesaAttention(r,Date.now())||'',d.resolution?d.resolution.note:'',d.env==='sandbox'?'Sandbox':d.env==='live'?'Live':'',d.resultCode===undefined||d.resultCode===null?'':d.resultCode,d.resultDesc||'',d.callbackSays||'',d.callbackCode===undefined||d.callbackCode===null?'':d.callbackCode,d.callbackAt?nitramNairobi(d.callbackAt):'',d.oddQueryCode?(d.oddQueryCode+' '+(d.oddQueryDesc||'')).trim():''].map(q).join(',')}));
  const blob=new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='nitram-mpesa-payments.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
  logActivity('M-Pesa payment records exported',rows.length+' records');save();
 }
@@ -721,9 +741,10 @@ async function nitramMpesaTestKeys(){
 }
 async function nitramMpesaTestPrompt(){
  if(!(await nitramMpesaSaveSettings(true)))return;
- if(!nitramMpesaReady())return nitramMpesaShow('Turn the switch on and fill in the Till number, Consumer key, Consumer secret, Passkey and callback relay address first.',false);
+ if(!nitramMpesaConfigured())return nitramMpesaShow('Fill in the Till number, Consumer key, Consumer secret, Passkey and callback relay address first.',false);
  const modal=document.getElementById('modal');modal.style.display='grid';
- modal.innerHTML='<div class="modalbox" id="mpesaStart"><h2>M-Pesa test prompt</h2><p class="muted">Sends a prompt for <b>KES 1</b> to the phone number below. The KES 1 goes to this shop\'s Till.</p><label>Your Safaricom number<input id="mpesaPhone" inputmode="tel" placeholder="07XXXXXXXX" onkeydown="if(event.key===\'Enter\')nitramMpesaSendTest()"></label><div class="pay-actions"><button class="btn gray" onclick="closeModal();render(\'settings\')">Cancel</button><button class="btn" onclick="nitramMpesaSendTest()">Send KES 1 prompt</button></div></div>';
+ const sandbox=nitramMpesaConfig().env!=='live';
+ modal.innerHTML='<div class="modalbox" id="mpesaStart"><h2>M-Pesa test prompt'+(sandbox?' (Sandbox)':' (Live)')+'</h2>'+(sandbox?'<p class="muted">Sandbox is Safaricom\'s test area and is not meant to move real money. If a prompt still appears on a real phone, cancel it and do not enter an M-Pesa PIN.</p>':'<p class="muted">Sends a prompt for <b>KES 1</b> to the phone number below. The KES 1 goes to this shop\'s Till.</p>')+'<label>Your Safaricom number<input id="mpesaPhone" inputmode="tel" placeholder="07XXXXXXXX" onkeydown="if(event.key===\'Enter\')nitramMpesaSendTest()"></label><div class="pay-actions"><button class="btn gray" onclick="closeModal();render(\'settings\')">Cancel</button><button class="btn" onclick="nitramMpesaSendTest()">Send KES 1 prompt</button></div></div>';
  setTimeout(()=>document.getElementById('mpesaPhone')?.focus(),0);
 }
 async function nitramMpesaSendTest(){
