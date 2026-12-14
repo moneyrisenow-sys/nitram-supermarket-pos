@@ -48,20 +48,24 @@ function nitramTrendShort(v){v=Math.round(v*100)/100;if(v>=1e6)return (Math.roun
 // A tidy top for the scale: four equal steps of 1, 2, 2.5 or 5 times a power of ten.
 function nitramTrendScale(max){if(!(max>0))return {top:1000,step:250};const raw=max/4,pow=Math.pow(10,Math.floor(Math.log10(raw))),f=raw/pow,m=f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10,step=m*pow;return {top:step*4,step}}
 function nitramTrendSvg(data,label){
- const W=620,H=240,L=50,R=12,T=18,B=34,pw=W-L-R,ph=H-T-B,n=data.list.length,max=Math.max(0,...data.list.map(b=>b.value)),sc=nitramTrendScale(max),slot=pw/n,barW=Math.max(2,Math.min(36,slot*.66));
- const best=max>0?data.list.findIndex(b=>b.value===max):-1,every=Math.ceil(n/8),f=x=>x.toFixed(2);
- let g='';
+ const W=620,H=240,L=50,R=12,T=18,B=34,pw=W-L-R,ph=H-T-B,base=T+ph,n=data.list.length,max=Math.max(0,...data.list.map(b=>b.value)),sc=nitramTrendScale(max),slot=pw/n;
+ const best=max>0?data.list.findIndex(b=>b.value===max):-1,every=Math.ceil(n/8),f=x=>x.toFixed(2),dense=n>14;
+ // one point per period, in the middle of its slot; the height is the sales on the same scale as the grid
+ const pts=data.list.map((b,i)=>({x:L+(i+.5)*slot,y:base-(b.value>0?Math.min(ph,b.value/sc.top*ph):0)}));
+ let g='<defs><linearGradient id="nitramTrendFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#079455" stop-opacity=".30"/><stop offset="1" stop-color="#079455" stop-opacity="0"/></linearGradient></defs>';
  for(let k=0;k<=4;k++){const y=T+ph-ph*k/4;g+=`<line x1="${L}" y1="${f(y)}" x2="${W-R}" y2="${f(y)}" stroke="${k?'#e7edf2':'#cbd5e1'}" stroke-width="1"/><text x="${L-6}" y="${f(y+3)}" text-anchor="end" font-size="10" fill="#667085">${nitramTrendShort(sc.step*k)}</text>`}
+ if(data.total>0&&data.elapsed>=3){const y=base-Math.min(ph,data.average/sc.top*ph);g+=`<line x1="${L}" y1="${f(y)}" x2="${W-R}" y2="${f(y)}" stroke="#f79009" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${L+4}" y="${f(y-4)}" text-anchor="start" font-size="10" fill="#b54708" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">average ${nitramTrendShort(data.average)}</text>`}
+ // the line and the soft area under it (drawn in with a short animation; see the .trend-* styles)
+ if(n>1&&data.total>0){const d=pts.map((p,i)=>(i?'L':'M')+f(p.x)+' '+f(p.y)).join(' ');
+  g+=`<path class="trend-area" d="${d} L${f(pts[n-1].x)} ${f(base)} L${f(pts[0].x)} ${f(base)} Z" fill="url(#nitramTrendFill)"/><path class="trend-line" pathLength="1" d="${d}"/>`}
  data.list.forEach((b,i)=>{
-  const x=L+i*slot,bx=x+(slot-barW)/2,h=b.value>0?Math.max(2,b.value/sc.top*ph):0,y=T+ph-h;
-  g+=`<g><rect x="${f(x)}" y="${T}" width="${f(slot)}" height="${ph}" fill="#000" fill-opacity="0"/>`
-   +(h?`<rect class="trend-bar" data-i="${i}" data-v="${b.value}" data-n="${b.count}" x="${f(bx)}" y="${f(y)}" width="${f(barW)}" height="${f(h)}" rx="3" fill="${i===best?'#067647':'#079455'}"/>`
-      :`<rect class="trend-bar" data-i="${i}" data-v="0" data-n="0" x="${f(bx)}" y="${f(T+ph-1)}" width="${f(barW)}" height="1" fill="#cbd5e1"/>`)
+  const p=pts[i],zero=!(b.value>0),r=(zero?(dense?2.2:3.6):(dense?3.6:5))+(i===best?1.5:0),delay=(.15+.75*i/Math.max(1,n-1)).toFixed(2);
+  g+=`<g class="trend-g"><rect x="${f(L+i*slot)}" y="${T}" width="${f(slot)}" height="${ph}" fill="#000" fill-opacity="0"/><line class="trend-guide" x1="${f(p.x)}" y1="${T}" x2="${f(p.x)}" y2="${f(base)}"/>`
+   +`<circle class="trend-pt${zero?' zero':''}${i===best?' best':''}" data-i="${i}" data-v="${zero?0:b.value}" data-n="${b.count}" cx="${f(p.x)}" cy="${f(p.y)}" r="${r}" style="animation-delay:${delay}s"/>`
    +`<title>${escapeScanHtml(b.full)}: ${escapeScanHtml(money(b.value))} · ${b.count} sale${b.count===1?'':'s'}</title></g>`;
-  if(n<=14&&b.value>0)g+=`<text x="${f(bx+barW/2)}" y="${f(y-4)}" text-anchor="middle" font-size="10" font-weight="700" fill="#172033">${nitramTrendShort(b.value)}</text>`;
-  if(i%every===0)g+=`<text x="${f(bx+barW/2)}" y="${H-14}" text-anchor="middle" font-size="10" fill="#667085">${escapeScanHtml(b.label)}</text>`;
+  if(n<=14&&!zero)g+=`<text class="trend-val" style="animation-delay:${(+delay+.12).toFixed(2)}s" x="${f(p.x)}" y="${f(p.y-r-5)}" text-anchor="middle" font-size="10" font-weight="700" fill="#172033" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">${nitramTrendShort(b.value)}</text>`;
+  if(i%every===0)g+=`<text x="${f(p.x)}" y="${H-14}" text-anchor="middle" font-size="10" fill="#667085">${escapeScanHtml(b.label)}</text>`;
  });
- if(data.total>0&&data.elapsed>=3){const y=T+ph-Math.min(ph,data.average/sc.top*ph);g+=`<line x1="${L}" y1="${f(y)}" x2="${W-R}" y2="${f(y)}" stroke="#f79009" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${L+4}" y="${f(y-4)}" text-anchor="start" font-size="10" fill="#b54708" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">average ${nitramTrendShort(data.average)}</text>`}
  if(!(data.total>0))g+=`<text x="${f(L+pw/2)}" y="${f(T+ph/2)}" text-anchor="middle" font-size="13" fill="#667085">No sales in this period</text>`;
  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeScanHtml(label)}">${g}</svg>`;
 }

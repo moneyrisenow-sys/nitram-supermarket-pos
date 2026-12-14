@@ -1,5 +1,5 @@
 // Replaces the Dashboard's "Sales Trend (Last 7 Days)" line (which looked empty when there were no sales) with a real
-// column chart that has a scale, labels, an average line, tooltips and a dropdown for the period: today or yesterday by
+// line graph (animated, with a scale, labels, an average line, tooltips) and a dropdown for the period: today or yesterday by
 // hour, the last 7, 14 or 30 days, this month, the last 12 weeks, this year or the last 12 months. It only reads sales
 // the Dashboard already has. Every step must find its target exactly once, otherwise the build stops.
 //
@@ -40,5 +40,14 @@ const at = once(app, 'dashboard function', fn);
 const code = read(path.join(here, 'dashboard/trend.js'));
 app = app.slice(0, at) + code + '\n' + app.slice(at);
 
+// 3. The chart's styles and animation go into the page's own stylesheet, just before the print rules.
+const htmlPath = path.join(path.dirname(appPath), 'index.html');
+let html = read(htmlPath);
+const cssAnchor = '\n@media print{\n @page{size:80mm auto;margin:3mm}';
+if (html.includes('.trend-line{')) throw new Error('The trend chart styles are already in index.html.');
+const cssAt = once(html, 'stylesheet print rules', cssAnchor);
+html = html.slice(0, cssAt) + read(path.join(here, 'dashboard/trend.css')) + html.slice(cssAt);
+
 fs.writeFileSync(appPath, app);
+fs.writeFileSync(htmlPath, html);
 console.log('Dashboard sales trend chart applied.');
