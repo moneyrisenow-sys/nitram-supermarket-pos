@@ -994,7 +994,9 @@ const tests = {
     await till.js(([ref]) => { closeModal(); window._nitramMpesaRun = null; S.cartReference = ref; render('sale'); }, [A.ref]);
     await chooseMpesa(till);
     await till.page.waitForFunction(() => S.sales.length === 1, null, { timeout: 8000 });
-    const a = await till.attempt(A.row.id);
+    // The payment is marked "matched" just after the sale is saved, so give that write a moment (bounded: a real failure still fails).
+    let a = await till.attempt(A.row.id);
+    for (let i = 0; i < 40 && a.status !== 'matched'; i++) { await till.wait(250); a = await till.attempt(A.row.id); }
     same('sale A used it and it is matched', [a.status, a.sale_ref], ['matched', A.ref]);
     const twice = await till.js(([id, checkout]) => { const run = { id: 2, mode: 'sale', amount: 100, phone: '254711000007', account: 'x', attemptId: id, checkoutId: checkout, state: 'paid', startedAt: Date.now() }; window._nitramMpesaRun = run; S.cart.length || add('T1'); return nitramMpesaFinish(run).then(() => S.sales.length); }, [A.row.id, A.checkout]);
     same('a payment that was already used cannot complete another sale', twice, 1);
