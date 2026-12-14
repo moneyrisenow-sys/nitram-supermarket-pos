@@ -160,7 +160,12 @@ jobs:
       - name: Add the Dashboard sales trend chart
         shell: pwsh
         run: node .github/patches/apply-dashboard.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
-        # A real column chart with a period dropdown instead of the old line. Reads existing sales only; changes no data.
+        # A real line graph with a period dropdown instead of the old line. Reads existing sales only; changes no data.
+
+      - name: Add the motion layer (page, dialog and cart animations)
+        shell: pwsh
+        run: node .github/patches/apply-motion.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
+        # Styles plus a small script run after a page is drawn. Changes no data, payment step or receipt; honours the computer's reduced-motion setting.
 
       - name: Check the owner fixes in a real browser before building the installer
         shell: pwsh
@@ -179,6 +184,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Recovery backup behaviour checks failed. No installer was built." }
           node .github/tests/dashboard.behaviour.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
           if ($LASTEXITCODE -ne 0) { throw "Dashboard sales trend checks failed. No installer was built." }
+          node .github/tests/motion.behaviour.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
+          if ($LASTEXITCODE -ne 0) { throw "Motion layer checks failed. No installer was built." }
           python .github/tests/ledger.sql.test.py
           if ($LASTEXITCODE -ne 0) { throw "Payment and KRA ledger checks failed. No installer was built." }
           node .github/tests/relay.worker.test.cjs
