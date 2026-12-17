@@ -67,6 +67,7 @@ jobs:
           node .github/patches/apply-owner-fixes.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
           .github/patches/apply-same-computer-receipt.ps1
           node .github/patches/apply-product-changes.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
+          node .github/patches/apply-dispatch-products.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
           node .github/patches/apply-import-persist.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
           node .github/patches/apply-foundation.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
           node .github/patches/apply-mpesa.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"

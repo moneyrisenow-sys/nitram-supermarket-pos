@@ -132,6 +132,11 @@ jobs:
         run: node .github/patches/apply-product-changes.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
         # Stops the build if any of its targets is missing.
 
+      - name: Dispatch carries the details of new products
+        shell: pwsh
+        run: node .github/patches/apply-dispatch-products.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
+        # A cashier computer adds a new product by itself from the dispatch file. Stops the build if any target is missing.
+
       - name: Keep an imported product list after the app restarts
         shell: pwsh
         run: node .github/patches/apply-import-persist.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
@@ -188,6 +193,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Motion layer checks failed. No installer was built." }
           node .github/tests/dispatch-receiving.behaviour.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
           if ($LASTEXITCODE -ne 0) { throw "Dispatch receiving checks failed. No installer was built." }
+          node .github/tests/dispatch-products.behaviour.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
+          if ($LASTEXITCODE -ne 0) { throw "New-product dispatch checks failed. No installer was built." }
           python .github/tests/ledger.sql.test.py
           if ($LASTEXITCODE -ne 0) { throw "Payment and KRA ledger checks failed. No installer was built." }
           node .github/tests/relay.worker.test.cjs
