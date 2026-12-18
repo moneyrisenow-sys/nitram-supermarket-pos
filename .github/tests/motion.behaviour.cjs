@@ -88,7 +88,7 @@ async function setup(till) {
 const risingCount = till => till.js(() => [...document.getElementById('page').children].filter(el => el.getAnimations().some(a => a.effect && a.effect.getKeyframes().some(k => String(k.transform || '').includes('translateY')))).length);
 const settled = till => till.js(() => [...document.getElementById('page').querySelectorAll(':scope > *, :scope > .cards > *, :scope > .dash-metrics > *')].map(el => { const c = getComputedStyle(el); return [c.opacity, c.transform]; }).filter(([o, t]) => o !== '1' || t !== 'none'));
 const flashedRows = till => till.js(() => [...document.querySelectorAll('.sale-table tbody tr')].map(tr => [...tr.querySelectorAll('td')].some(td => td.getAnimations().some(a => a.effect.getKeyframes().some(k => k.backgroundColor)))));
-const bumping = till => till.js(() => document.querySelector('.totalbox .big').getAnimations().some(a => a.effect.getKeyframes().some(k => String(k.transform || '').includes('scale(1.09)'))));
+const bumping = till => till.js(() => document.querySelector('.totalbox .big').getAnimations().some(a => a.effect.getKeyframes().some(k => String(k.transform || '').includes('scale(1.14)'))));
 
 const tests = {
   async 'Moving to another page plays the entrance once; drawing the same page again does not'(till) {
@@ -151,17 +151,90 @@ const tests = {
     check('and the button is still the same button: green, full width, same label', await till.js(() => { const b = document.querySelector('.complete'); return b.innerText.includes('Complete Sale') && getComputedStyle(b).backgroundColor === 'rgb(7, 148, 85)'; }));
   },
 
-  async 'For people whose computer asks for reduced motion, nothing animates'(till) {
+  async 'Windows animation effects switched off: the POS still animates by default'(till) {
     await setup(till);
     await till.page.emulateMedia({ reducedMotion: 'reduce' });
+    same('the default is On and the page says so', await till.js(() => { render('sale'); return [S.animations === undefined, nitramMotionMode(), document.documentElement.getAttribute('data-motion')]; }), [true, 'on', 'on']);
     await till.js(() => { render('products'); });
-    same('a new page just appears', await risingCount(till), 0);
+    check('a new page still rises in', (await risingCount(till)) > 0);
+    await till.js(() => { render('sale'); add('M1'); });
+    same('an added item is still highlighted and the total still bumps', [await flashedRows(till), await bumping(till)], [[true], true]);
+    same('dialogs still spring in', await till.js(() => { openStockAdjustment(); const n = getComputedStyle(document.querySelector('#modal .modalbox')).animationName; closeModal(); return n; }), 'nmModal');
+    check('buttons and menu items still change smoothly (not flattened to nothing)', await till.js(() => parseFloat(getComputedStyle(document.querySelector('.nav button')).transitionDuration) >= 0.1));
+    await till.page.emulateMedia({ reducedMotion: 'no-preference' });
+  },
+
+  async 'The Animations choice in Settings: On, Follow Windows, Off'(till) {
+    await setup(till);
+    const choose = async value => { await till.js(() => render('settings')); await till.page.selectOption('#settingAnimations', value); await till.wait(200); };
+    const quiet = () => till.js(() => parseFloat(getComputedStyle(document.querySelector('.nav button')).transitionDuration) < 0.001);
+    same('the choice is in Settings with On selected and the three options', await till.js(() => { render('settings'); const s = document.getElementById('settingAnimations'); return s ? [s.value, [...s.options].map(o => o.text)] : null; }), ['on', ['On (recommended)', 'Follow the Windows setting', 'Off']]);
+    await till.page.emulateMedia({ reducedMotion: 'reduce' });
+    await choose('follow');
+    same('Follow: remembered and applied', await till.js(() => [S.animations, document.documentElement.getAttribute('data-motion')]), ['follow', 'follow']);
+    await till.js(() => { render('products'); });
+    same('Follow on a computer that asks for reduced motion: a new page just appears', await risingCount(till), 0);
     await till.js(() => { render('sale'); add('M1'); });
     same('an added item is not highlighted and the total does not bump', [await flashedRows(till), await bumping(till)], [[false], false]);
-    same('dialogs and messages do not animate', await till.js(() => { openStockAdjustment(); toast('Hi'); return [getComputedStyle(document.querySelector('#modal .modalbox')).animationName, getComputedStyle(document.getElementById('toast')).animationName]; }), ['none', 'none']);
-    await till.js(() => closeModal());
+    same('dialogs and messages do not animate', await till.js(() => { openStockAdjustment(); toast('Hi'); const r = [getComputedStyle(document.querySelector('#modal .modalbox')).animationName, getComputedStyle(document.getElementById('toast')).animationName]; closeModal(); return r; }), ['none', 'none']);
+    check('everything else is flattened too', await quiet());
+    await till.js(() => { render('products'); });
+    await till.wait(100);
     same('and everything is fully visible straight away', await settled(till), []);
     await till.page.emulateMedia({ reducedMotion: 'no-preference' });
+    await till.js(() => { render('stock'); render('products'); });
+    check('Follow on a computer with animations on: it animates', (await risingCount(till)) > 0);
+    await choose('off');
+    same('Off: remembered and applied', await till.js(() => [S.animations, document.documentElement.getAttribute('data-motion')]), ['off', 'off']);
+    await till.js(() => { render('stock'); render('products'); });
+    same('Off: no animation even though the computer allows it', await risingCount(till), 0);
+    check('Off: durations are flattened', await quiet());
+    same('Off: nothing is left hidden', await settled(till), []);
+    await till.js(() => { render('products'); });
+    await till.wait(300);
+    await till.page.reload();
+    await till.page.waitForFunction(() => typeof completeSale === 'function' && document.querySelector('#page').innerHTML.length > 0, null, { timeout: 60000 });
+    await till.wait(500);
+    same('Off is still Off after a restart', await till.js(() => [S.animations, document.documentElement.getAttribute('data-motion')]), ['off', 'off']);
+    await choose('on');
+    await till.js(() => { render('stock'); render('products'); });
+    check('On again: it animates', (await risingCount(till)) > 0);
+    check('and the duration is back to normal', !(await quiet()));
+  },
+
+  async 'Numbers on the cards count up, but the real figure is there from the first moment'(till) {
+    await setup(till);
+    await till.js(() => { S.requireShift = false; for (let i = 0; i < 4; i++) { go('sale', document.querySelector('.nav button')); add('M1'); add('M2'); completeSale(); } });
+    await till.wait(600);
+    const probe = () => till.js(() => [...document.querySelectorAll('#page .metric')].map(m => [m.innerText.trim(), m.textContent.trim(), m.dataset.count || '', m.classList.contains('nm-counting'), getComputedStyle(m, '::after').content]));
+    await till.js(() => { render('dashboard'); });
+    await till.wait(350);
+    const mid = await probe(), counting = mid.filter(m => m[3]);
+    check('while counting, some cards show a different number on top', counting.length >= 3 && counting.every(m => m[2] !== '' && m[4] === '"' + m[2] + '"'), mid);
+    check('but the real text of every card is already the final figure, never the in-between one', mid.every(m => m[0] !== '' && m[0] === m[1]) && counting.every(m => m[0] !== m[2]), mid);
+    const finalText = mid.map(m => m[0]);
+    await till.wait(1700);
+    const end = await probe();
+    same('afterwards no card is left counting, and the text is exactly what it was', [end.map(m => m[0]), end.some(m => m[3] || m[2] !== '')], [finalText, false]);
+    check('the figures themselves are right (4 sales of Sugar + Rice = KES 1,000)', end.some(m => m[0] === 'KES 1,000'), end.map(m => m[0]));
+    await till.js(() => { S.animations = 'off'; render('stock'); render('dashboard'); });
+    same('with animations Off nothing counts', (await probe()).some(m => m[3]), false);
+    await till.js(() => { S.animations = 'on'; });
+  },
+
+  async 'The first rows of a table slide in; the shift light pulses only while a shift is open'(till) {
+    await setup(till);
+    const rows = await till.js(() => { render('products'); const body = document.querySelector('#page tbody'); return [body.rows.length > 20, [0, 1, 13].map(i => body.rows[i].getAnimations().some(a => a.effect.getKeyframes().some(k => String(k.transform || '').includes('translateX')))), body.rows[14].getAnimations().length]; });
+    same('the first fourteen rows animate and the rest of a long table does not', rows, [true, [true, true, true], 0]);
+    await till.wait(1500);
+    same('and every row ends in place', await till.js(() => [...document.querySelectorAll('#page tbody tr')].slice(0, 20).filter(tr => { const c = getComputedStyle(tr); return c.opacity !== '1' || (c.transform !== 'none' && c.transform !== 'matrix(1, 0, 0, 1, 0, 0)'); }).length), 0);
+    const pulse = () => till.js(() => getComputedStyle(document.getElementById('topShiftStatus')).animationName);
+    same('no pulse while the shift is closed', await pulse(), 'none');
+    await till.js(() => { S.shift = { open: true, id: 'SH-MOTION', cashier: 'T', opened: 'now', openedAt: Date.now(), openingFloat: 0 }; updateShiftBadge(); });
+    same('a pulse while a shift is open', await pulse(), 'nmPulse');
+    await till.js(() => { S.animations = 'off'; nitramApplyMotionMode(); });
+    same('no pulse when animations are Off', await pulse(), 'none');
+    await till.js(() => { S.animations = 'on'; nitramApplyMotionMode(); S.shift = { open: false, cashier: '', opened: null, openingFloat: 0 }; updateShiftBadge(); });
   },
 
   async 'Printing a receipt is not animated or changed'(till) {

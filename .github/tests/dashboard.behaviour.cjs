@@ -217,12 +217,17 @@ const tests = {
     await till.wait(400);
     const hover = await till.js(() => ({ t: getComputedStyle(document.querySelectorAll('#dashTrendChart .trend-pt')[6]).transform, guide: getComputedStyle(document.querySelectorAll('#dashTrendChart .trend-guide')[6]).opacity }));
     check('pointing at a day enlarges its dot and shows a guide line', /matrix\(1\.4/.test(hover.t) && Number(hover.guide) > 0.9, hover);
+    const chartMotion = () => till.js(() => { render('dashboard'); const svg = document.querySelector('#dashTrendChart svg'); return [getComputedStyle(svg.querySelector('path.trend-line')).animationName, getComputedStyle(svg.querySelector('path.trend-area')).animationName, getComputedStyle(svg.querySelectorAll('.trend-pt')[3]).animationName]; });
     await till.page.emulateMedia({ reducedMotion: 'reduce' });
-    await till.js(() => render('dashboard'));
-    await till.page.waitForSelector('#dashTrendChart svg');
-    const still = await till.js(() => { const svg = document.querySelector('#dashTrendChart svg'); return [getComputedStyle(svg.querySelector('path.trend-line')).animationName, getComputedStyle(svg.querySelector('path.trend-area')).animationName, getComputedStyle(svg.querySelectorAll('.trend-pt')[3]).animationName]; });
-    same('with "reduce motion" switched on in the computer, nothing animates and the chart is simply there', still, ['none', 'none', 'none']);
+    same('Windows animation effects switched off, animations On (the default): the chart still draws itself', await chartMotion(), ['trendDraw', 'trendWipe', 'trendPop']);
+    await till.js(() => { S.animations = 'follow'; });
+    same('Settings says follow Windows and Windows asks for reduced motion: nothing animates and the chart is simply there', await chartMotion(), ['none', 'none', 'none']);
     same('and the numbers are the same', (await bars(till)).map(b => b[0]), [0, 0, 0, 500, 0, 800, 1650]);
+    await till.page.emulateMedia({ reducedMotion: 'no-preference' });
+    same('Follow Windows on a computer with animations on: the chart draws itself', await chartMotion(), ['trendDraw', 'trendWipe', 'trendPop']);
+    await till.js(() => { S.animations = 'off'; });
+    same('Settings says Off: nothing animates', await chartMotion(), ['none', 'none', 'none']);
+    await till.js(() => { S.animations = 'on'; });
     await till.page.emulateMedia({ reducedMotion: 'no-preference' });
   },
 

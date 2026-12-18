@@ -16,4 +16,5 @@
 @keyframes trendPop{from{opacity:0;transform:scale(.2)}to{opacity:1;transform:scale(1)}}
 @keyframes trendFade{from{opacity:0}to{opacity:1}}
 @keyframes trendRise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-@media(prefers-reduced-motion:reduce){.trend-line,.trend-area,.trend-pt,.trend-val,.trend-foot>span{animation:none!important}.trend-pt{transition:none!important}}
+html[data-motion="off"] :is(.trend-line,.trend-area,.trend-pt,.trend-val,.trend-foot>span){animation:none!important}html[data-motion="off"] .trend-pt{transition:none!important}
+@media(prefers-reduced-motion:reduce){html[data-motion="follow"] :is(.trend-line,.trend-area,.trend-pt,.trend-val,.trend-foot>span){animation:none!important}html[data-motion="follow"] .trend-pt{transition:none!important}}
