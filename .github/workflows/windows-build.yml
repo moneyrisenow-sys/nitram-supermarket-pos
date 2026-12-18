@@ -137,6 +137,11 @@ jobs:
         run: node .github/patches/apply-dispatch-products.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
         # A cashier computer adds a new product by itself from the dispatch file. Stops the build if any target is missing.
 
+      - name: Add Utilities to the Expenses tab
+        shell: pwsh
+        run: node .github/patches/apply-utilities.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
+        # Utilities are taken off a shift's sales when it is closed, but are never an expense, so profit is not reduced. Stops the build if any target is missing.
+
       - name: Keep an imported product list after the app restarts
         shell: pwsh
         run: node .github/patches/apply-import-persist.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
