@@ -1,0 +1,20 @@
+
+/* Sales Trend line graph: the line draws in from the left, the area under it is revealed with it, the dots pop in along the line. */
+.trend-line{fill:none;stroke:#079455;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1 2;animation:trendDraw 1s cubic-bezier(.35,.1,.2,1) backwards}
+.trend-area{animation:trendWipe 1s cubic-bezier(.35,.1,.2,1) backwards}
+.trend-pt{fill:#fff;stroke:#079455;stroke-width:2.5;transform-box:fill-box;transform-origin:center;transition:transform .18s cubic-bezier(.3,1.5,.5,1);animation:trendPop .4s cubic-bezier(.2,1.5,.4,1) backwards}
+.trend-pt.zero{stroke:#98a2b3;stroke-width:1.8}
+.trend-pt.best{fill:#079455;stroke:#fff;filter:drop-shadow(0 1px 3px rgba(7,148,85,.55))}
+.trend-val{animation:trendFade .35s ease-out backwards}
+.trend-g:hover .trend-pt{transform:scale(1.45)}
+.trend-guide{stroke:#079455;stroke-opacity:.4;stroke-dasharray:3 3;opacity:0;transition:opacity .15s ease}
+.trend-g:hover .trend-guide{opacity:1}
+.trend-foot>span{animation:trendRise .5s cubic-bezier(.2,.8,.2,1) backwards}
+.trend-foot>span:nth-child(2){animation-delay:.07s}.trend-foot>span:nth-child(3){animation-delay:.14s}.trend-foot>span:nth-child(4){animation-delay:.21s}
+@keyframes trendDraw{from{stroke-dashoffset:1.02}to{stroke-dashoffset:0}}
+@keyframes trendWipe{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+@keyframes trendPop{from{opacity:0;transform:scale(.2)}to{opacity:1;transform:scale(1)}}
+@keyframes trendFade{from{opacity:0}to{opacity:1}}
+@keyframes trendRise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+html[data-motion="off"] :is(.trend-line,.trend-area,.trend-pt,.trend-val,.trend-foot>span){animation:none!important}html[data-motion="off"] .trend-pt{transition:none!important}
+@media(prefers-reduced-motion:reduce){html[data-motion="follow"] :is(.trend-line,.trend-area,.trend-pt,.trend-val,.trend-foot>span){animation:none!important}html[data-motion="follow"] .trend-pt{transition:none!important}}

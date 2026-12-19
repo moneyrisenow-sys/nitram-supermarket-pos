@@ -3,9 +3,8 @@
 //
 //   node .github/patches/apply-mpesa.mjs path/to/NITRAM_TAURI_SQLITE_PROJECT
 //
-// The web part goes into dist/app.js. The Rust part (src-tauri/src/main.rs) gives the app the one
-// command it needs to reach Safaricom. If the Rust file is not there (a test copy), only the web
-// part is applied.
+// The web part goes into dist/app.js. It reaches Safaricom only through the one network gate that
+// apply-foundation.mjs puts in src-tauri/src/main.rs (that script must run first).
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -41,7 +40,7 @@ step('Old pretend STK button goes when the real prompt is on', '<button class=bt
 step('Complete Sale accepts a confirmed payment', "S.paymentDetails.status!=='demo-confirmed'",
   "!['demo-confirmed','confirmed'].includes(S.paymentDetails.status)||nitramMpesaBlocks()");
 step('The sale keeps how the M-Pesa payment was confirmed', "reference:S.paymentDetails.reference||''}:null,etims:",
-  "reference:S.paymentDetails.reference||'',mode:S.paymentDetails.mode||'',verified:!!S.paymentDetails.verified,checkoutRequestId:S.paymentDetails.checkoutRequestId||''}:null,etims:");
+  "reference:S.paymentDetails.reference||'',mode:S.paymentDetails.mode||'',verified:!!S.paymentDetails.verified,checkoutRequestId:S.paymentDetails.checkoutRequestId||'',attemptId:S.paymentDetails.attemptId||'',mpesaReceipt:S.paymentDetails.mpesaReceipt||''}:null,etims:");
 step('Receipt says when Safaricom confirmed the payment', '<div class="rrow"><span>Amount received</span>',
   "${s.paymentDetails&&s.paymentDetails.verified?'<div class=\"rrow\"><span>M-Pesa</span><b>Confirmed by Safaricom</b></div>':''}<div class=\"rrow\"><span>Amount received</span>");
 
@@ -56,15 +55,12 @@ step('Restore keeps the keys', 'window.NITRAM_STORAGE.save(JSON.stringify(data))
 
 new vm.Script(app, { filename: appPath }); // Throws on a syntax error.
 
+// The web part reaches Safaricom only through the gate added by apply-foundation.mjs, which must run first.
 let rustNote = 'Rust file not found, web part only';
 if (fs.existsSync(mainPath)) {
-  let main = read(mainPath);
-  if (main.includes('fn mpesa_http(')) throw new Error('The M-Pesa command is already in main.rs.');
-  if (!main.includes('use serde::Serialize;')) throw new Error('main.rs no longer imports serde::Serialize.');
-  main = replaceOnce(main, 'Add the M-Pesa command', 'fn main(){', read(path.join(here, 'mpesa/mpesa_http.rs')) + '\nfn main(){');
-  main = replaceOnce(main, 'Register the M-Pesa command', 'tauri::generate_handler![storage_info,print_receipt]', 'tauri::generate_handler![storage_info,print_receipt,mpesa_http]');
-  fs.writeFileSync(mainPath, main);
-  rustNote = 'Rust command added';
+  const main = read(mainPath);
+  if (!main.includes('fn gate_http(')) throw new Error('apply-foundation.mjs must run before apply-mpesa.mjs: the network gate is not in main.rs.');
+  rustNote = 'uses the network gate';
 }
 fs.writeFileSync(appPath, app);
 console.log(`M-Pesa prompt applied (${rustNote}).`);

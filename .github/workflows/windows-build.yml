@@ -4,7 +4,7 @@ run-name: NITRAM Windows installer build after storage cleanup
 on:
   workflow_dispatch:
   push:
-    branches: [main, fix/nitram-priority-reconciliation-dispatch-history, claude/fix-variance-dispatch-held-roles, fix/dispatch-confirm-receipt-latest]
+    branches: [main, fix/nitram-priority-reconciliation-dispatch-history, claude/fix-variance-dispatch-held-roles, fix/dispatch-confirm-receipt-latest, claude/etims-oscu-sandbox]
 
 permissions:
   contents: write # publishes the installer as a GitHub Release (the installer is no longer kept as an expiring build file)
@@ -132,15 +132,50 @@ jobs:
         run: node .github/patches/apply-product-changes.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
         # Stops the build if any of its targets is missing.
 
+      - name: Dispatch carries the details of new products
+        shell: pwsh
+        run: node .github/patches/apply-dispatch-products.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
+        # A cashier computer adds a new product by itself from the dispatch file. Stops the build if any target is missing.
+
+      - name: Add Utilities to the Expenses tab
+        shell: pwsh
+        run: node .github/patches/apply-utilities.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
+        # Utilities are taken off a shift's sales when it is closed, but are never an expense, so profit is not reduced. Stops the build if any target is missing.
+
       - name: Keep an imported product list after the app restarts
         shell: pwsh
         run: node .github/patches/apply-import-persist.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
         # Stops the build if the built-in list loading step is not found exactly once.
 
+      - name: Add the safe foundation (internet gate, protected keys, payment and KRA ledger)
+        shell: pwsh
+        run: node .github/patches/apply-foundation.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
+        # Rust side only. Stops the build if any target is missing. Must run before the M-Pesa step.
+
       - name: Add the M-Pesa prompt (Safaricom Daraja STK push)
         shell: pwsh
         run: node .github/patches/apply-mpesa.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
-        # Adds the web part and the one Rust command that reaches Safaricom. Stops the build if any target is missing.
+        # Web part. It reaches Safaricom only through the gate above. Stops the build if any target is missing.
+
+      - name: Add KRA eTIMS (OSCU, Sandbox only)
+        shell: pwsh
+        run: node .github/patches/apply-etims.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
+        # Web part. It reaches KRA only through the gate above, which allows the KRA Sandbox address only. Stops the build if any target is missing.
+
+      - name: Add the recovery backup of the payment and KRA records
+        shell: pwsh
+        run: node .github/patches/apply-recovery.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
+        # Owner-only encrypted backup, and a Restore Backup / Reset that can never remove a sale KRA or Safaricom already know about. Must run after the eTIMS step.
+
+      - name: Add the Dashboard sales trend chart
+        shell: pwsh
+        run: node .github/patches/apply-dashboard.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
+        # A real line graph with a period dropdown instead of the old line. Reads existing sales only; changes no data.
+
+      - name: Add the motion layer (page, dialog and cart animations)
+        shell: pwsh
+        run: node .github/patches/apply-motion.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
+        # Styles plus a small script run after a page is drawn. Changes no data, payment step or receipt; honours the computer's reduced-motion setting.
 
       - name: Check the owner fixes in a real browser before building the installer
         shell: pwsh
@@ -153,9 +188,34 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Owner fix behaviour checks failed. No installer was built." }
           node .github/tests/mpesa.behaviour.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
           if ($LASTEXITCODE -ne 0) { throw "M-Pesa prompt behaviour checks failed. No installer was built." }
+          node .github/tests/etims.behaviour.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
+          if ($LASTEXITCODE -ne 0) { throw "KRA eTIMS behaviour checks failed. No installer was built." }
+          node .github/tests/recovery.behaviour.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
+          if ($LASTEXITCODE -ne 0) { throw "Recovery backup behaviour checks failed. No installer was built." }
+          node .github/tests/dashboard.behaviour.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
+          if ($LASTEXITCODE -ne 0) { throw "Dashboard sales trend checks failed. No installer was built." }
+          node .github/tests/motion.behaviour.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
+          if ($LASTEXITCODE -ne 0) { throw "Motion layer checks failed. No installer was built." }
+          node .github/tests/dispatch-receiving.behaviour.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
+          if ($LASTEXITCODE -ne 0) { throw "Dispatch receiving checks failed. No installer was built." }
+          node .github/tests/dispatch-products.behaviour.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
+          if ($LASTEXITCODE -ne 0) { throw "New-product dispatch checks failed. No installer was built." }
+          python .github/tests/ledger.sql.test.py
+          if ($LASTEXITCODE -ne 0) { throw "Payment and KRA ledger checks failed. No installer was built." }
+          node .github/tests/relay.worker.test.cjs
+          if ($LASTEXITCODE -ne 0) { throw "Callback relay checks failed. No installer was built." }
+          node .github/tests/secret-scan.cjs
+          if ($LASTEXITCODE -ne 0) { throw "A key, password or placeholder address was found in the repository. No installer was built." }
+          node .github/tests/secret-scan.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist" "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/src-tauri/src"
+          if ($LASTEXITCODE -ne 0) { throw "A key, password or placeholder address was found in the built app. No installer was built." }
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Test the foundation in Rust (gate rules, key protection, ledger)
+        shell: pwsh
+        run: .github/tests/foundation-rust-tests.ps1
+        # SIMULATED level: real Rust, real SQLite and real Windows key protection. No Safaricom, no KRA.
 
       - name: Install Tauri CLI
         shell: pwsh
@@ -194,7 +254,17 @@ jobs:
         working-directory: NITRAM_TAURI_SQLITE_PROJECT/src-tauri
         run: cargo tauri build --bundles nsis
 
+      - name: Keep a test build of the eTIMS sandbox branch for one day (never a Release)
+        if: ${{ startsWith(github.ref_name, 'claude/etims-') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nitram-eTIMS-SANDBOX-test-build
+          path: NITRAM_TAURI_SQLITE_PROJECT/src-tauri/target/release/bundle/nsis/*.exe
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Publish the installer as a permanent download (GitHub Release)
+        if: ${{ !startsWith(github.ref_name, 'claude/etims-') }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
