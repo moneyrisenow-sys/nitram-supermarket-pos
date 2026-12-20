@@ -111,6 +111,16 @@ async function recordExpense(till, description, amount, method = 'Cash') {
   await till.page.click('#modal button:has-text("Save Expense")');
   await till.wait();
 }
+async function recordUtility(till, description, amount, type) {
+  await till.tab('Expenses');
+  await till.page.locator('#page button:has-text("Record Utilities")').first().click();
+  await formReady(till);
+  if (type) await till.page.selectOption('#utlType', type);
+  await till.page.fill('#utlDescription', description);
+  await till.page.fill('#utlAmount', String(amount));
+  await till.page.click('#modal button:has-text("Save Utilities")');
+  await till.wait();
+}
 async function cashOut(till, description, amount) {
   await till.js(() => openCashOutflowForm());
   await till.page.fill('#outPayee', 'Driver');
@@ -235,21 +245,21 @@ const tests = {
     await till.wait(400);
     same('saved closed shift', await till.js(() => { const h = S.shiftHistory[0]; return [h.mpesaCounted, h.expectedCash, h.reconExpenses, h.reconSales, h.variance]; }), [300, 460, 240, 800, 200]);
     const head = await till.js(() => [...document.querySelectorAll('#shiftHistoryTable thead th')].map(th => th.innerText.trim().toLowerCase()));
-    same('history columns follow the sum', head, ['cashier', 'opened', 'closed', 'm-pesa received', 'expected cash', 'expenses', 'shift sales', 'variance']);
+    same('history columns follow the sum', head, ['cashier', 'opened', 'closed', 'm-pesa received', 'expected cash', 'expenses', 'utilities', 'shift sales', 'variance']);
     for (const row of await historyRows(till)) {
-      const [m, c, e, sales, v] = row.slice(3).map(money);
-      same(`history row adds up: ${m} + ${c} + ${e} - ${sales} = ${v}`, m + c + e - sales, v);
+      const [m, c, e, u, sales, v] = row.slice(3).map(money);
+      same(`history row adds up: ${m} + ${c} + ${e} + ${u} - ${sales} = ${v}`, m + c + e + u - sales, v);
     }
-    same('history variance colours', await till.js(() => [...document.querySelectorAll('#shiftHistoryTable tbody tr')].map(tr => tr.cells[7].style.color)), [green, 'inherit']);
+    same('history variance colours', await till.js(() => [...document.querySelectorAll('#shiftHistoryTable tbody tr')].map(tr => tr.cells[8].style.color)), [green, 'inherit']);
     const [download] = await Promise.all([till.page.waitForEvent('download'), till.page.click('#page button:has-text("Export Shift Report")')]);
     const csv = fs.readFileSync(await download.path(), 'utf8');
-    check('report file has the same columns and figures', /M-Pesa received.*Expected cash.*Expenses.*Shift sales.*Variance/.test(csv) && /"?300"?,"?460"?,"?240"?,"?800"?,"?200"?/.test(csv) && !/Today's sales/.test(csv), csv.slice(0, 400));
+    check('report file has the same columns and figures', /M-Pesa received.*Expected cash.*Expenses.*Utilities.*Shift sales.*Variance/.test(csv) && /"?300"?,"?460"?,"?240"?,"?0"?,"?800"?,"?200"?/.test(csv) && !/Today's sales/.test(csv), csv.slice(0, 400));
     await till.reload();
     await till.tab('Shifts');
-    same('closed shift unchanged after restart', money((await historyRows(till))[0][7]), 200);
+    same('closed shift unchanged after restart', money((await historyRows(till))[0][8]), 200);
     await sell(till, 'T1', 1).catch(() => {});
     await till.tab('Shifts');
-    same('later sales do not change a closed shift', money((await historyRows(till))[0][7]), 200);
+    same('later sales do not change a closed shift', money((await historyRows(till))[0][8]), 200);
   },
 
   async 'Variance: shortage, decimals, and shifts closed before this update'(till) {
@@ -267,11 +277,11 @@ const tests = {
     });
     await till.tab('Shifts');
     const rows = await historyRows(till);
-    same('older shift keeps its saved figures', rows[1].slice(3).map(money), [100, 400, 20, 500, 20]);
-    same("day-rule shift is worked out again from its own sales and expenses", rows[2].slice(3).map(money), [300, 600, 30, 850, 80]);
-    check('and says so', /recalculated from shift sales/i.test(rows[2][7]), rows[2]);
+    same('older shift keeps its saved figures', rows[1].slice(3).map(money), [100, 400, 20, 0, 500, 20]);
+    same("day-rule shift is worked out again from its own sales and expenses", rows[2].slice(3).map(money), [300, 600, 30, 0, 850, 80]);
+    check('and says so', /recalculated from shift sales/i.test(rows[2][8]), rows[2]);
     same('its saved record is not altered', await till.js(() => S.shiftHistory[2].variance), 25);
-    same('colours: short red, over green', await till.js(() => [...document.querySelectorAll('#shiftHistoryTable tbody tr')].map(tr => tr.cells[7].style.color)), ['rgb(180, 35, 24)', 'rgb(6, 118, 71)', 'rgb(6, 118, 71)']);
+    same('colours: short red, over green', await till.js(() => [...document.querySelectorAll('#shiftHistoryTable tbody tr')].map(tr => tr.cells[8].style.color)), ['rgb(180, 35, 24)', 'rgb(6, 118, 71)', 'rgb(6, 118, 71)']);
     same('closed-shift cash available is calculated as before', await till.js(() => closedShiftCashAvailable()), 49.95 + 400 + 20 + 600 + 30);
   },
 
@@ -291,14 +301,14 @@ const tests = {
     same('the variance box uses shift 2 only', Number(await till.page.inputValue('#shiftSalesBox')), 850);
     await closeShift(till, 300, 600);
     same('saved against shift sales', await till.js(() => [S.shiftHistory[0].netSales, S.shiftHistory[0].reconSales, S.shiftHistory[0].variance]), [850, 850, 50]);
-    same('both history rows', (await historyRows(till)).map(r => r.slice(3).map(money)), [[300, 600, 0, 850, 50], [0, 100, 0, 100, 0]]);
+    same('both history rows', (await historyRows(till)).map(r => r.slice(3).map(money)), [[300, 600, 0, 0, 850, 50], [0, 100, 0, 0, 100, 0]]);
     await openShift(till, 0);
     await sell(till, 'T1', 1);                // 100 cash
     await closeShift(till, 0, 60);
     same('third shift is checked against itself', await till.js(() => [S.shiftHistory[0].reconSales, S.shiftHistory[0].variance]), [100, -40]);
     await till.reload();
     await till.tab('Shifts');
-    same('same after restart', (await historyRows(till)).map(r => money(r[7])), [-40, 50, 0]);
+    same('same after restart', (await historyRows(till)).map(r => money(r[8])), [-40, 50, 0]);
   },
 
   async 'A sale outside any shift is not part of a shift'(till) {
@@ -648,6 +658,98 @@ const tests = {
     await till.js(() => { S.sales = S.sales || []; save(); });
     await till.reload();
     same('and on later restarts too', await names(), ['Imported Milk 500ml:30', 'Imported Sugar 1kg:12']);
+  },
+
+  async 'Utilities balance the shift but are not an expense and never touch profit'(till) {
+    await openShift(till, 0);
+    await sell(till, 'T1', 5);                // 500 cash
+    await sell(till, 'T2', 6, 'M-Pesa');      // 300
+    await recordExpense(till, 'Lunch', 100, 'Cash');
+    const figures = () => till.js(() => { render('dashboard'); return [...document.querySelectorAll('#page .metric')].map(m => m.innerText.trim()); });
+    const before = await figures();
+    check('the dashboard has figures to compare', before.length > 3, before);
+    await recordUtility(till, 'KPLC tokens', 200, 'Electricity');
+    same('profit and every other dashboard figure are exactly as before', await figures(), before);
+    await till.tab('Expenses');
+    same('the expense register still holds only the lunch', await till.js(() => [...document.querySelectorAll('#expenseRows tr')].map(tr => tr.innerText.includes('KPLC'))), [false]);
+    same('the expense totals are still only the 100 lunch', money(await till.js(() => document.querySelector('#page .cards .metric').innerText)), 100);
+    same('the Utilities panel has the 200 on its own', [money(await till.page.innerText('#utilitiesTotal')), await till.js(() => [...document.querySelectorAll('#utilitiesTable tbody tr')].map(tr => [tr.cells[1].innerText, tr.cells[2].innerText, tr.cells[4].innerText]))], [200, [['Electricity', 'KPLC tokens', 'This shift']]]);
+    same('it is saved against the open shift and never as an expense', await till.js(() => [S.utilities[0].shiftId === S.shift.id, S.expenses.length, S.utilities[0].amount]), [true, 1, 200]);
+    await till.tab('Shifts');
+    same('the Shifts tab shows the Expenses and Utilities amounts', [Number(await till.page.inputValue('#shiftExpenseDisplay')), Number(await till.page.inputValue('#shiftUtilitiesDisplay'))], [100, 200]);
+    check('the Utilities field sits right next to Expenses', await till.js(() => !!document.getElementById('shiftExpenseDisplay').closest('label').nextElementSibling.querySelector('#shiftUtilitiesDisplay')));
+    const live = async (mpesa, cash) => { await till.page.fill('#shiftMpesaCounted', String(mpesa)); await till.page.fill('#shiftCounted', String(cash)); return money(await till.page.inputValue('#shiftVarianceDisplay')); };
+    same('300 + 200 cash + 100 expenses + 200 utilities - 800 sales = 0', await live(300, 200), 0);
+    same('without the utilities counted it would be 200 short', await live(300, 0), -200);
+    await live(300, 200);
+    await till.page.click('#page button:has-text("Close Shift")');
+    await till.wait(400);
+    same('the closed shift keeps the utilities and balances to zero', await till.js(() => { const h = S.shiftHistory[0]; return [h.reconUtilities, h.reconExpenses, h.reconSales, h.variance, /shiftUtilities/.test(h.varianceFormula)]; }), [200, 100, 800, 0, true]);
+    same('the history row shows the utilities column', (await historyRows(till))[0].slice(3).map(money), [300, 200, 100, 200, 800, 0]);
+    const [download] = await Promise.all([till.page.waitForEvent('download'), till.page.click('#page button:has-text("Export Shift Report")')]);
+    const csv = fs.readFileSync(await download.path(), 'utf8');
+    check('the report file has a Utilities column with the 200', /Expenses.*Utilities.*Shift sales/.test(csv) && /"?300"?,"?200"?,"?100"?,"?200"?,"?800"?,"?0"?/.test(csv), csv.slice(0, 300));
+    await till.reload();
+    await till.tab('Shifts');
+    same('after a restart the closed shift is unchanged', (await historyRows(till))[0].slice(3).map(money), [300, 200, 100, 200, 800, 0]);
+    await till.js(() => { S.utilities[0].amount = 999; save(); });
+    await till.tab('Shifts');
+    same('changing the utility later does not rewrite the closed shift', (await historyRows(till))[0].slice(3).map(money), [300, 200, 100, 200, 800, 0]);
+  },
+
+  async 'Utilities belong to the shift they were recorded in, can be edited and deleted, and are checked'(till) {
+    const toasts = () => till.toasts();
+    await till.tab('Expenses');
+    await till.js(() => openUtilityForm());
+    await formReady(till);
+    check('with no shift open the form says so', /No shift is open/.test(await till.page.innerText('[data-utility-note]')));
+    await till.page.fill('#utlDescription', 'Water bill');
+    await till.page.fill('#utlAmount', '0');
+    await till.page.click('#modal button:has-text("Save Utilities")');
+    same('an amount of zero is refused and nothing is saved', [(await toasts()).pop(), await till.js(() => S.utilities.length)], ['Amount must be greater than zero', 0]);
+    await till.page.fill('#utlAmount', '-5');
+    await till.page.click('#modal button:has-text("Save Utilities")');
+    await till.page.fill('#utlDescription', '');
+    await till.page.fill('#utlAmount', '40');
+    await till.page.click('#modal button:has-text("Save Utilities")');
+    same('a negative amount and an empty description are refused too', [(await toasts()).pop(), await till.js(() => S.utilities.length)], ['Enter date, type and description', 0]);
+    await till.js(() => closeModal());
+    await recordUtility(till, 'Water bill', 40);
+    same('recorded with no shift open: kept, but it counts in no shift, and says so', [await till.js(() => [S.utilities[0].shiftId, S.utilities[0].amount]), (await toasts()).pop()], [['', 40], 'Utilities recorded. No shift was open, so it counts in no shift.']);
+    await openShift(till, 0);
+    same('a new shift starts without it', Number(await till.page.inputValue('#shiftUtilitiesDisplay')), 0);
+    await recordUtility(till, 'Internet', 120);
+    await till.tab('Shifts');
+    same('this shift has only its own 120', Number(await till.page.inputValue('#shiftUtilitiesDisplay')), 120);
+    await till.tab('Expenses');
+    await till.js(() => openUtilityForm(S.utilities[0].id));
+    await formReady(till);
+    await till.page.fill('#utlAmount', '150');
+    await till.page.click('#modal button:has-text("Save Utilities")');
+    await till.wait();
+    same('editing changes the amount and keeps the shift', await till.js(() => [S.utilities.length, S.utilities[0].amount, S.utilities[0].shiftId === S.shift.id]), [2, 150, true]);
+    await till.tab('Shifts');
+    same('the Shifts tab follows the edit', Number(await till.page.inputValue('#shiftUtilitiesDisplay')), 150);
+    await till.tab('Expenses');
+    await till.js(() => openUtilityForm(S.utilities[1].id));
+    await formReady(till);
+    await till.page.fill('#utlAmount', '45');
+    await till.page.click('#modal button:has-text("Save Utilities")');
+    await till.wait();
+    same('editing the old no-shift utility does not pull it into the open shift', await till.js(() => [S.utilities[1].amount, S.utilities[1].shiftId]), [45, '']);
+    await till.js(() => deleteUtility(S.utilities[1].id));
+    await till.wait();
+    same('deleting removes it, and only that one', await till.js(() => S.utilities.map(u => u.description)), ['Internet']);
+    await closeShift(till, 0, 0);
+    await openShift(till, 0);
+    same('the next shift starts with none of the last shift\'s utilities', Number(await till.page.inputValue('#shiftUtilitiesDisplay')), 0);
+    await till.reload();
+    await till.tab('Expenses');
+    same('they are still there after a restart', await till.js(() => S.utilities.map(u => [u.description, u.amount])), [['Internet', 150]]);
+    await till.js(() => { S.activeRole = 'Cashier'; render('shifts'); });
+    same('a cashier sees the Utilities field but not the variance', [await till.js(() => !!document.getElementById('shiftUtilitiesDisplay')), await till.js(() => !!document.getElementById('shiftVarianceDisplay'))], [true, false]);
+    await till.js(() => render('expenses'));
+    check('a cashier can record utilities on the Expenses tab', await till.js(() => !!document.getElementById('utilitiesPanel') && [...document.querySelectorAll('#page button')].some(b => /Record Utilities/.test(b.innerText))));
   },
 
   async 'Everyday selling still works'(till) {

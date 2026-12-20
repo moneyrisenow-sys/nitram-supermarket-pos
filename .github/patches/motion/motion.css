@@ -1,0 +1,44 @@
+
+/* ===== Motion layer (added by the motion patch) =====
+   Quiet, short animations that move only opacity and position, so nothing shifts the layout or slows a sale.
+   Page changes and the cart highlights are played from script (only when something really changed); the rest is here.
+   They are on by default; Settings can turn them off or make them follow the Windows setting. Always off when printing. */
+@keyframes nmBackdrop{from{opacity:0}to{opacity:1}}
+@keyframes nmModal{from{opacity:0;transform:translateY(20px) scale(.94)}to{opacity:1;transform:none}}
+@keyframes nmToast{from{opacity:0;transform:translateY(16px) scale(.95)}to{opacity:1;transform:none}}
+@keyframes nmSelect{from{transform:scale(.93)}to{transform:none}}
+.modal[style*='display: grid'],.modal[style*='display:grid']{animation:nmBackdrop .22s ease-out}
+.modalbox{animation:nmModal .3s cubic-bezier(.2,.9,.3,1.12) backwards}
+.toast[style*='display: block'],.toast[style*='display:block']{animation:nmToast .3s cubic-bezier(.2,.9,.3,1.15)}
+button{transition:background-color .15s ease,border-color .15s ease,color .15s ease,box-shadow .15s ease,transform .15s ease,filter .15s ease}
+button:not(:disabled):active{transform:scale(.96)}
+.nav button{transition:background-color .2s ease,color .2s ease,transform .2s ease,box-shadow .2s ease}
+.nav button:hover{transform:translateX(3px)}
+.nav button:active{transform:translateX(1px) scale(.98)}
+.nav button.active{box-shadow:inset 3px 0 0 #86efac}
+.app.sidebar-collapsed .nav button:hover{transform:none}
+.nav-icon{transition:transform .22s cubic-bezier(.3,1.5,.5,1)}
+.nav button:hover .nav-icon{transform:scale(1.2) rotate(-6deg)}
+input:not([type=checkbox]):not([type=radio]),select,textarea{transition:border-color .16s ease,box-shadow .16s ease,background-color .16s ease}
+input:not([type=checkbox]):not([type=radio]):focus,select:focus,textarea:focus{outline:0;border-color:#079455;box-shadow:0 0 0 3px rgba(7,148,85,.16)}
+.complete{transition:transform .15s ease,box-shadow .2s ease,filter .15s ease}
+.complete:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 8px 22px rgba(7,148,85,.34)}
+.complete:active:not(:disabled){transform:scale(.985);box-shadow:none}
+.pay.active{animation:nmSelect .32s cubic-bezier(.3,1.5,.5,1)}
+.metric-card{transition:transform .18s ease,box-shadow .18s ease}
+.metric-card:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(16,24,40,.08)}
+/* Numbers counting up on the cards: the real text stays in place, a copy is drawn over it while it counts. */
+.metric.nm-counting{position:relative;color:transparent!important}
+.metric.nm-counting::after{content:attr(data-count);position:absolute;left:0;right:0;top:0;color:var(--nm-color);text-align:inherit;white-space:nowrap}
+/* A soft ring that pulses around the "Shift Open" light. */
+@keyframes nmPulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.55)}70%{box-shadow:0 0 0 9px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+#topShiftStatus:not(.shift-closed){animation:nmPulse 2.4s ease-out infinite}
+.panel,.card,.metric-card{transition:box-shadow .2s ease,transform .2s ease}
+.cards .card:hover{transform:translateY(-3px);box-shadow:0 10px 24px rgba(16,24,40,.09)}
+.table tbody tr{transition:background-color .15s ease,box-shadow .15s ease}
+.table tbody tr:hover{box-shadow:inset 3px 0 0 #86efac}
+/* Off, or Follow-Windows on a computer that asks for reduced motion: no animations. (The page-wide rule for this is in the main stylesheet.) */
+html[data-motion="off"] :is(.modalbox,.toast,.pay.active,#topShiftStatus){animation:none!important}
+html[data-motion="off"] :is(.nav button:hover,.nav button:hover .nav-icon,.metric-card:hover,.cards .card:hover){transform:none!important}
+@media(prefers-reduced-motion:reduce){html[data-motion="follow"] :is(.modalbox,.toast,.pay.active,#topShiftStatus){animation:none!important}html[data-motion="follow"] :is(.nav button:hover,.nav button:hover .nav-icon,.metric-card:hover,.cards .card:hover){transform:none!important}}
+@media print{*,*::before,*::after{animation:none!important;transition:none!important}}

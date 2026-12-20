@@ -132,6 +132,16 @@ jobs:
         run: node .github/patches/apply-product-changes.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
         # Stops the build if any of its targets is missing.
 
+      - name: Dispatch carries the details of new products
+        shell: pwsh
+        run: node .github/patches/apply-dispatch-products.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
+        # Stops the build if any of its targets is missing.
+
+      - name: Add Utilities to the Expenses tab
+        shell: pwsh
+        run: node .github/patches/apply-utilities.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
+        # Utilities are kept apart from expenses: they reduce the shift's expected sales, never the profit.
+
       - name: Keep an imported product list after the app restarts
         shell: pwsh
         run: node .github/patches/apply-import-persist.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
@@ -141,6 +151,15 @@ jobs:
         shell: pwsh
         run: node .github/patches/apply-mpesa.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
         # Adds the web part and the one Rust command that reaches Safaricom. Stops the build if any target is missing.
+
+      - name: Add the Dashboard sales trend chart
+        shell: pwsh
+        run: node .github/patches/apply-dashboard.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
+
+      - name: Add the motion layer (page, dialog and cart animations)
+        shell: pwsh
+        run: node .github/patches/apply-motion.mjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist/app.js"
+        # Styles plus a small script run after a page is drawn. Changes no data, payment step or receipt. Animations are On by default; Settings lets the owner follow the computer or turn them off.
 
       - name: Check the owner fixes in a real browser before building the installer
         shell: pwsh
@@ -153,6 +172,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Owner fix behaviour checks failed. No installer was built." }
           node .github/tests/mpesa.behaviour.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
           if ($LASTEXITCODE -ne 0) { throw "M-Pesa prompt behaviour checks failed. No installer was built." }
+          node .github/tests/dashboard.behaviour.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
+          if ($LASTEXITCODE -ne 0) { throw "Dashboard chart checks failed. No installer was built." }
+          node .github/tests/motion.behaviour.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
+          if ($LASTEXITCODE -ne 0) { throw "Animation checks failed. No installer was built." }
+          node .github/tests/dispatch-receiving.behaviour.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
+          if ($LASTEXITCODE -ne 0) { throw "Dispatch receiving checks failed. No installer was built." }
+          node .github/tests/dispatch-products.behaviour.cjs "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
+          if ($LASTEXITCODE -ne 0) { throw "New-product dispatch checks failed. No installer was built." }
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -177,7 +204,7 @@ jobs:
         run: |
           $env:NODE_PATH = "$env:RUNNER_TEMP/pw/node_modules"
           $env:NITRAM_BROWSER_CHANNEL = "msedge"
-          foreach ($checks in "betta", "owner-fixes", "mpesa") {
+          foreach ($checks in "betta", "owner-fixes", "mpesa", "dashboard", "motion", "dispatch-receiving", "dispatch-products") {
             node ".github/tests/$checks.behaviour.cjs" "$env:GITHUB_WORKSPACE/NITRAM_TAURI_SQLITE_PROJECT/dist"
             if ($LASTEXITCODE -ne 0) { throw "Betta Supermarket $checks checks failed. No installer was built." }
           }
